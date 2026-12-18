@@ -227,6 +227,11 @@ struct DslrTopLCDBarView: View {
                         active: settings.flashMode != .off,
                         accent: RetroTheme.lcdAmber
                     )
+                    // 지속광 라이트(토치) 상태 표시 — 전면 카메라에서는 항상 OFF로 표시된다.
+                    Image(systemName: settings.isTorchActive ? "flashlight.on.fill" : "flashlight.off.fill")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundColor(settings.isTorchActive ? RetroTheme.lcdAmber : RetroTheme.lcdDim)
+                        .accessibilityLabel(settings.isTorchActive ? "라이트 켜짐" : "라이트 꺼짐")
                     Image(systemName: settings.overlayStampEnabled ? "captions.bubble.fill" : "captions.bubble")
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundColor(settings.overlayStampEnabled ? RetroTheme.lcdAmber : RetroTheme.lcdDim)
@@ -1344,6 +1349,17 @@ struct QuickMenuGridView: View {
                     isActive: settings.flashMode != .off
                 ) {
                     camera.settings.flashMode = camera.settings.flashMode.next
+                }
+                QuickTile(
+                    title: "라이트",
+                    value: settings.cameraPosition == .front ? "OFF" : settings.torch.lcdText,
+                    systemName: settings.isTorchActive ? "flashlight.on.fill" : "flashlight.off.fill",
+                    isActive: settings.isTorchActive,
+                    isDimmed: settings.cameraPosition == .front
+                ) {
+                    // 전면 카메라에서는 지속광 라이트를 켤 수 없다(비활성/무시).
+                    guard camera.settings.cameraPosition == .back else { return }
+                    camera.settings.torch = camera.settings.torch.next
                 }
                 QuickTile(
                     title: "타이머",

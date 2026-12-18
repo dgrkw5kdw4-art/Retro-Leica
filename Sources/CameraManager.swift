@@ -134,6 +134,11 @@ final class CameraManager: NSObject, ObservableObject {
                 self?.reconfigureInput(position: position, exposureEV: ev, orientation: orientation)
             }
         }
+        if oldValue.torch != settings.torch {
+            sessionQueue.async { [weak self] in
+                self?.applyTorch()
+            }
+        }
     }
 
     // MARK: - Lifecycle
@@ -165,6 +170,8 @@ final class CameraManager: NSObject, ObservableObject {
         cancelCountdown()
         sessionQueue.async { [weak self] in
             guard let self, self.isSessionRunning else { return }
+            // 화면을 떠날 때는 지속광 라이트를 반드시 끈다.
+            self.setTorchMode(false)
             self.session.stopRunning()
             self.isSessionRunning = false
         }
@@ -190,6 +197,7 @@ final class CameraManager: NSObject, ObservableObject {
             }
             self.applyConnectionRotation(orientation)
             self.applyExposureBias(ev)
+            self.applyTorch()
         }
     }
 
@@ -358,6 +366,33 @@ final class CameraManager: NSObject, ObservableObject {
         }
         session.commitConfiguration()
         applyExposureBias(exposureEV)
+        // 전·후면 카메라 전환 후 유효 토치 상태를 다시 적용한다(전면이면 자동 off).
+        applyTorch()
+    }
+
+    // MARK: - Torch (지속광 라이트)
+
+    /// 설정의 유효 토치 상태를 현재 활성 기기에 반영한다.
+    /// 전면 카메라·토치 미지원 기기에서는 안전하게 무시하고, 후면 카메라에서만 켠다.
+    /// 반드시 sessionQueue에서 호출한다.
+    private func applyTorch() {
+        guard let device = activeDevice, device.hasTorch else { return }
+        let snapshot = currentSettingsSnapshot
+        let wantOn = snapshot.effectiveTorchMode(hasTorch: device.hasTorch) == .on
+        setTorchMode(wantOn, device: device)
+    }
+
+    private func setTorchMode(_ on: Bool, device: AVCaptureDevice? = nil) {
+        guard let device = device ?? activeDevice, device.hasTorch else { return }
+        let target: AVCaptureDevice.TorchMode = on ? .on : .off
+        guard device.isTorchModeSupported(target), device.torchMode != target else { return }
+        do {
+            try device.lockForConfiguration()
+            device.torchMode = target
+            device.unlockForConfiguration()
+        } catch {
+            // 시뮬레이터/일부 기기에서는 토치 제어를 지원하지 않을 수 있으므로 무시한다.
+        }
     }
 
     private func applyExposureBias(_ ev: Double) {
@@ -428,6 +463,7 @@ final class CameraManager: NSObject, ObservableObject {
         pendingPhotoTimestamp = Date()
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         let flashMode = snapshot.flashMode.avFlashMode
+        let torchEffectiveOn = snapshot.effectiveTorchMode(hasTorch: true) == .on
 
         sessionQueue.async { [weak self] in
             guard let self, self.session.isRunning else { return }
@@ -437,7 +473,9 @@ final class CameraManager: NSObject, ObservableObject {
             } else {
                 photoSettings = AVCapturePhotoSettings()
             }
-            if let device = self.activeDevice, device.hasFlash,
+            // 지속광 라이트가 켜져 있으면 플래시는 사용하지 않는다(이중 발광 방지).
+            let torchOn = torchEffectiveOn && (self.activeDevice?.hasTorch ?? false)
+            if !torchOn, let device = self.activeDevice, device.hasFlash,
                self.photoOutput.supportedFlashModes.contains(flashMode.rawValue as NSNumber) {
                 photoSettings.flashMode = flashMode
             }

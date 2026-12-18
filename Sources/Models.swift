@@ -286,6 +286,42 @@ public enum FlashMode: String, CaseIterable, Identifiable, Codable {
     }
 }
 
+/// 지속광 라이트(토치) ON/OFF — 어두운 곳에서 구도 잡을 때 계속 켜 두는 조명.
+/// 전면 카메라에서는 사용할 수 없다(후면 카메라에서만 동작).
+public enum TorchSetting: String, CaseIterable, Identifiable, Codable {
+    case off
+    case on
+
+    public var id: String { rawValue }
+
+    public var isOn: Bool { self == .on }
+
+    public var displayTitle: String {
+        switch self {
+        case .off: return "끄기"
+        case .on: return "켜기"
+        }
+    }
+
+    public var lcdText: String {
+        switch self {
+        case .off: return "OFF"
+        case .on: return "ON"
+        }
+    }
+
+    public var symbolName: String {
+        switch self {
+        case .off: return "flashlight.off.fill"
+        case .on: return "flashlight.on.fill"
+        }
+    }
+
+    public var next: TorchSetting {
+        self == .on ? .off : .on
+    }
+}
+
 public enum ShutterTimer: String, CaseIterable, Identifiable, Codable {
     case off
     case three
@@ -1023,8 +1059,25 @@ public struct RetroSettings: Equatable, Codable {
     public var ccdVignetteStrength: Double = 0.45
     /// 선택한 시뮬레이션 조리개(F값) — 배경 흐림(아웃포커싱) 강도
     public var apertureBlur: ApertureBlur = .off
+    /// 지속광 라이트(토치) ON/OFF — 후면 카메라에서만 동작
+    public var torch: TorchSetting = .off
 
     public init() {}
+
+    /// 지속광 라이트 사용 가능 여부 (전면 카메라는 비활성/무시)
+    public var torchAvailable: Bool {
+        cameraPosition == .back
+    }
+
+    /// LCD 상태 표시용: 후면 카메라에서 실제로 라이트가 켜져 있는 상태인지
+    public var isTorchActive: Bool {
+        torch == .on && cameraPosition == .back
+    }
+
+    /// 실제 기기에 적용할 유효 토치 상태 — 전면 카메라이거나 토치가 없는 기기면 항상 off
+    public func effectiveTorchMode(hasTorch: Bool) -> TorchSetting {
+        (torch == .on && cameraPosition == .back && hasTorch) ? .on : .off
+    }
 
     /// 장면 가이드(ProGuideScene)의 추천 세팅을 한 번에 적용한다.
     /// 바디 모드(비율 포함)·프리셋·초점거리·EV·아웃포커싱 F값이 함께 바뀐다.

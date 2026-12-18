@@ -1067,4 +1067,55 @@ final class RetroLeicaCamTests: XCTestCase {
         XCTAssertTrue(exposureValues.contains("+0.3 EV"))
         XCTAssertTrue(exposureValues.contains("+0.7 EV"))
     }
+
+    // MARK: - Torch (지속광 라이트)
+
+    func testTorchSettingEffectiveModeAndFrontCameraSafety() {
+        XCTAssertEqual(TorchSetting.allCases, [.off, .on])
+        XCTAssertEqual(TorchSetting.off.displayTitle, "끄기")
+        XCTAssertEqual(TorchSetting.on.displayTitle, "켜기")
+        XCTAssertEqual(TorchSetting.off.lcdText, "OFF")
+        XCTAssertEqual(TorchSetting.on.lcdText, "ON")
+        XCTAssertEqual(TorchSetting.off.symbolName, "flashlight.off.fill")
+        XCTAssertEqual(TorchSetting.on.symbolName, "flashlight.on.fill")
+        XCTAssertEqual(TorchSetting.off.next, .on)
+        XCTAssertEqual(TorchSetting.on.next, .off)
+
+        var settings = RetroSettings()
+        XCTAssertEqual(settings.torch, .off)
+        XCTAssertEqual(settings.cameraPosition, .back)
+        XCTAssertTrue(settings.torchAvailable)
+        XCTAssertFalse(settings.isTorchActive)
+        XCTAssertEqual(settings.effectiveTorchMode(hasTorch: true), .off)
+
+        settings.torch = .on
+        XCTAssertTrue(settings.torchAvailable)
+        XCTAssertTrue(settings.isTorchActive)
+        XCTAssertEqual(settings.effectiveTorchMode(hasTorch: true), .on)
+        // 토치가 없는 기기에서는 안전하게 off
+        XCTAssertEqual(settings.effectiveTorchMode(hasTorch: false), .off)
+
+        // 전면 카메라로 전환하면 설정값이 ON이어도 실제 적용은 항상 off
+        settings.cameraPosition = .front
+        XCTAssertFalse(settings.torchAvailable)
+        XCTAssertFalse(settings.isTorchActive)
+        XCTAssertEqual(settings.effectiveTorchMode(hasTorch: true), .off)
+        XCTAssertEqual(settings.effectiveTorchMode(hasTorch: false), .off)
+
+        // 후면으로 돌아오면 유지된 ON 설정이 유효해진다.
+        settings.cameraPosition = .back
+        XCTAssertTrue(settings.isTorchActive)
+        XCTAssertEqual(settings.effectiveTorchMode(hasTorch: true), .on)
+
+        // 끄면 다시 off
+        settings.torch = .off
+        XCTAssertFalse(settings.isTorchActive)
+        XCTAssertEqual(settings.effectiveTorchMode(hasTorch: true), .off)
+
+        // 플래시 설정과 독립적이다(플래시 OFF여도 라이트 ON 가능).
+        settings.flashMode = .off
+        settings.torch = .on
+        XCTAssertTrue(settings.isTorchActive)
+        XCTAssertEqual(settings.effectiveTorchMode(hasTorch: true), .on)
+    }
 }

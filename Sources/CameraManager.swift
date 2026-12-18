@@ -50,6 +50,11 @@ final class CameraManager: NSObject, ObservableObject {
     @Published var cameraUnavailable = false
     @Published var statusMessage: String?
     @Published var isProcessing = false
+    /// 빈티지 캠코더 녹화 상태
+    @Published var isRecording = false
+    @Published var recordingElapsed: TimeInterval = 0
+    /// 녹화 후처리(필름 색감·90s 오버레이·사진첩 저장) 진행 중
+    @Published var isProcessingVideo = false
     /// 실시간 센서 판독값 (device.iso / device.exposureDuration) — 상단 LCD 실시간 표시용
     @Published var liveExposure: LiveExposureReading?
     /// 프리뷰 프레임에서 계산한 32빈 휘도 히스토그램
@@ -69,7 +74,14 @@ final class CameraManager: NSObject, ObservableObject {
     private let photoQueue = DispatchQueue(label: "com.retroleicacam.photo", qos: .userInitiated)
     private let photoOutput = AVCapturePhotoOutput()
     private let videoOutput = AVCaptureVideoDataOutput()
+    private let movieOutput = AVCaptureMovieFileOutput()
     private let engine = RetroFilterEngine.shared
+
+    private var audioInput: AVCaptureDeviceInput?
+    private var recordingTimer: Timer?
+    private var recordingSettings: RetroSettings?
+    private var recordingTimestamp: Date?
+    private var isMovieRecording = false
 
     private var isConfigured = false
     private var isSessionRunning = false
@@ -105,6 +117,7 @@ final class CameraManager: NSObject, ObservableObject {
         if let observer = orientationObserver {
             NotificationCenter.default.removeObserver(observer)
         }
+        recordingTimer?.invalidate()
     }
 
     // MARK: - Thread-safe snapshots
@@ -193,6 +206,13 @@ final class CameraManager: NSObject, ObservableObject {
                 self?.applyPhotoResolution()
             }
         }
+        // PHOTO ↔ VIDEO 촬영 모드 전환
+        if oldValue.captureMode != settings.captureMode {
+            let mode = settings.captureMode
+            sessionQueue.async { [weak self] in
+                self?.applyCaptureMode(mode)
+            }
+        }
     }
 
     /// 물리 조리개를 지원하지 않는 렌즈/기기(예: 1x 외 줌, 전면 카메라, 구형 아이폰)에서는
@@ -239,6 +259,9 @@ final class CameraManager: NSObject, ObservableObject {
 
     func stop() {
         cancelCountdown()
+        if isRecording || isMovieRecording {
+            stopRecording()
+        }
         sessionQueue.async { [weak self] in
             guard let self, self.isSessionRunning else { return }
             // 화면을 떠날 때는 지속광 라이트를 반드시 끈다.
@@ -269,6 +292,9 @@ final class CameraManager: NSObject, ObservableObject {
             self.applyConnectionRotation(orientation)
             self.applyExposureBias(ev)
             self.applyTorch()
+            if self.currentSettingsSnapshot.captureMode == .video {
+                self.applyCaptureMode(.video)
+            }
         }
     }
 
@@ -308,7 +334,8 @@ final class CameraManager: NSObject, ObservableObject {
     private func applyConnectionRotation(_ orientation: InterfaceOrientation) {
         let connections = [
             photoOutput.connection(with: .video),
-            videoOutput.connection(with: .video)
+            videoOutput.connection(with: .video),
+            movieOutput.connection(with: .video)
         ].compactMap { $0 }
         for connection in connections {
             applyRotation(orientation, to: connection)
@@ -385,6 +412,10 @@ final class CameraManager: NSObject, ObservableObject {
             videoOutput.setSampleBufferDelegate(self, queue: videoQueue)
             session.addOutput(videoOutput)
         }
+        // 빈티지 캠코더 동영상 녹화 출력(오디오 입력은 VIDEO 모드 진입 시 추가)
+        if !session.outputs.contains(movieOutput), session.canAddOutput(movieOutput) {
+            session.addOutput(movieOutput)
+        }
 
         configureConnections(position: position, orientation: orientation)
         session.commitConfiguration()
@@ -398,7 +429,8 @@ final class CameraManager: NSObject, ObservableObject {
         let isFront = position == .front
         let connections = [
             photoOutput.connection(with: .video),
-            videoOutput.connection(with: .video)
+            videoOutput.connection(with: .video),
+            movieOutput.connection(with: .video)
         ].compactMap { $0 }
         for connection in connections {
             if connection.isVideoMirroringSupported {
@@ -410,6 +442,8 @@ final class CameraManager: NSObject, ObservableObject {
     }
 
     private func reconfigureInput(position: CameraPosition, exposureEV: Double, orientation: InterfaceOrientation) {
+        // 녹화 중에는 입력/세션 구성을 바꿀 수 없다.
+        guard !isMovieRecording else { return }
         session.beginConfiguration()
         if let currentInput = currentInput {
             session.removeInput(currentInput)
@@ -649,9 +683,127 @@ final class CameraManager: NSObject, ObservableObject {
         }
     }
 
+    // MARK: - Capture Mode & Vintage Camcorder Recording
+
+    /// PHOTO ↔ VIDEO 모드에 따라 세션 프리셋과 마이크 오디오 입력을 전환한다.
+    /// 반드시 sessionQueue에서 호출한다.
+    private func applyCaptureMode(_ mode: CaptureMode) {
+        session.beginConfiguration()
+        if mode == .video {
+            ensureAudioInput()
+            if session.canSetSessionPreset(.high) {
+                session.sessionPreset = .high
+            }
+        } else {
+            if let audioInput = audioInput {
+                session.removeInput(audioInput)
+                self.audioInput = nil
+            }
+            if session.canSetSessionPreset(.photo) {
+                session.sessionPreset = .photo
+            }
+        }
+        configureConnections(position: currentSettingsSnapshot.cameraPosition, orientation: currentInterfaceOrientation)
+        session.commitConfiguration()
+        applyDeviceHardwareSettings()
+    }
+
+    /// 마이크 오디오 입력을 세션에 추가한다 (이미 있으면 유지).
+    private func ensureAudioInput() {
+        guard audioInput == nil else { return }
+        guard let audioDevice = AVCaptureDevice.default(for: .audio),
+              let input = try? AVCaptureDeviceInput(device: audioDevice),
+              session.canAddInput(input) else { return }
+        session.addInput(input)
+        audioInput = input
+    }
+
+    private func startRecording() {
+        guard !permissionDenied, isSessionRunning else { return }
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        let snapshot = currentSettingsSnapshot
+        let timestamp = Date()
+        let begin: () -> Void = { [weak self] in
+            self?.sessionQueue.async { [weak self] in
+                guard let self else { return }
+                self.ensureAudioInput()
+                self.beginMovieRecording(settings: snapshot, timestamp: timestamp)
+            }
+        }
+        switch AVCaptureDevice.authorizationStatus(for: .audio) {
+        case .authorized:
+            begin()
+        case .notDetermined:
+            AVCaptureDevice.requestAccess(for: .audio) { [weak self] granted in
+                if !granted {
+                    self?.setStatus("마이크 권한이 없어 무음으로 녹화합니다", clearAfter: 2.5)
+                }
+                begin()
+            }
+        default:
+            setStatus("마이크 권한이 없어 무음으로 녹화합니다", clearAfter: 2.5)
+            begin()
+        }
+    }
+
+    /// 반드시 sessionQueue에서 호출한다.
+    private func beginMovieRecording(settings: RetroSettings, timestamp: Date) {
+        guard session.isRunning, !movieOutput.isRecording else { return }
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("RetroLeicaCam-raw-\(UUID().uuidString).mov")
+        recordingSettings = settings
+        recordingTimestamp = timestamp
+        isMovieRecording = true
+        if let connection = movieOutput.connection(with: .video) {
+            applyRotation(currentInterfaceOrientation, to: connection)
+            if connection.isVideoMirroringSupported {
+                connection.automaticallyAdjustsVideoMirroring = false
+                connection.isVideoMirrored = settings.cameraPosition == .front
+            }
+        }
+        movieOutput.startRecording(to: url, recordingDelegate: self)
+        DispatchQueue.main.async { [weak self] in
+            self?.recordingElapsed = 0
+            self?.isRecording = true
+            self?.startRecordingTimer()
+        }
+    }
+
+    func stopRecording() {
+        guard isRecording || isMovieRecording else { return }
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        stopRecordingTimer()
+        DispatchQueue.main.async { [weak self] in
+            self?.isRecording = false
+        }
+        sessionQueue.async { [weak self] in
+            guard let self, self.movieOutput.isRecording else { return }
+            self.movieOutput.stopRecording()
+        }
+    }
+
+    private func startRecordingTimer() {
+        stopRecordingTimer()
+        let start = Date()
+        let timer = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { [weak self] _ in
+            guard let self, self.isRecording else { return }
+            self.recordingElapsed = Date().timeIntervalSince(start)
+        }
+        recordingTimer = timer
+    }
+
+    private func stopRecordingTimer() {
+        recordingTimer?.invalidate()
+        recordingTimer = nil
+    }
+
     // MARK: - User Actions
 
     func toggleCamera() {
+        guard !isRecording, !isMovieRecording else {
+            setStatus("녹화 중에는 카메라를 전환할 수 없습니다", clearAfter: 2.0)
+            return
+        }
         let next: CameraPosition = settings.cameraPosition == .back ? .front : .back
         settings.cameraPosition = next
     }
@@ -660,6 +812,15 @@ final class CameraManager: NSObject, ObservableObject {
         guard !permissionDenied, isSessionRunning else { return }
         if countdownRemaining != nil {
             cancelCountdown()
+            return
+        }
+        // VIDEO 모드: 셔터 탭으로 녹화 시작/정지 (REC 타이머)
+        if settings.captureMode == .video {
+            if isRecording || isMovieRecording {
+                stopRecording()
+            } else {
+                startRecording()
+            }
             return
         }
         switch settings.timer {
@@ -817,6 +978,81 @@ final class CameraManager: NSObject, ObservableObject {
         }
     }
 
+    /// 동영상을 사진첩에 저장한다.
+    func saveVideoToLibrary(_ fileURL: URL, completion: ((Bool) -> Void)? = nil) {
+        PHPhotoLibrary.requestAuthorization(for: .addOnly) { [weak self] status in
+            guard status == .authorized || status == .limited else {
+                DispatchQueue.main.async {
+                    self?.isProcessingVideo = false
+                    self?.statusMessage = "사진첩 접근 권한이 없습니다 (설정 > RetroLeicaCam > 사진)"
+                    completion?(false)
+                }
+                return
+            }
+            PHPhotoLibrary.shared().performChanges({
+                _ = PHAssetChangeRequest.creationRequestForAssetFromVideo(atFileURL: fileURL)
+            }, completionHandler: { success, error in
+                DispatchQueue.main.async {
+                    if !success {
+                        self?.statusMessage = "동영상 저장 실패: \(error?.localizedDescription ?? "알 수 없는 오류")"
+                    }
+                    completion?(success)
+                }
+            })
+        }
+    }
+
+    /// 촬영·저장된 사진을 필름 롤(밀착 인화지)에 스펙과 함께 기록한다.
+    private func recordFilmRollPhoto(_ image: UIImage, settings: RetroSettings, timestamp: Date) {
+        guard let fullData = image.jpegData(compressionQuality: 0.95) else { return }
+        let thumbnail = Self.makeThumbnailData(from: image, maxDimension: 640)
+        let metadata = FilmRollMetadata.make(settings: settings)
+        do {
+            _ = try FilmRollStore.shared.addPhoto(
+                imageData: fullData,
+                thumbnailData: thumbnail,
+                metadata: metadata,
+                createdAt: timestamp
+            )
+        } catch {
+            // 필름 롤 기록 실패는 사진첩 저장을 막지 않는다.
+        }
+    }
+
+    private func recordFilmRollVideo(_ videoURL: URL, settings: RetroSettings, timestamp: Date) {
+        let thumbnail = VideoFilmProcessor.thumbnailData(from: videoURL, maxDimension: 640)
+        let duration = VideoFilmProcessor.durationSeconds(of: videoURL)
+        let metadata = FilmRollMetadata.make(settings: settings)
+        do {
+            _ = try FilmRollStore.shared.addVideo(
+                videoURL: videoURL,
+                thumbnailData: thumbnail,
+                metadata: metadata,
+                durationSeconds: duration,
+                createdAt: timestamp
+            )
+        } catch {
+            // 기록 실패는 저장을 막지 않는다.
+        }
+    }
+
+    /// 필름 롤 썸네일용 축소 JPEG 데이터를 만든다.
+    static func makeThumbnailData(from image: UIImage, maxDimension: CGFloat = 640) -> Data? {
+        let size = image.size
+        let longest = max(size.width, size.height)
+        guard longest > 0 else { return nil }
+        let scale = min(1.0, maxDimension / longest)
+        let target = CGSize(width: max(1, size.width * scale), height: max(1, size.height * scale))
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        let renderer = UIGraphicsImageRenderer(size: target, format: format)
+        let thumbnail = renderer.image { _ in
+            image.draw(in: CGRect(origin: .zero, size: target))
+        }
+        return thumbnail.jpegData(compressionQuality: 0.82)
+    }
+
     /// 갤러리에서 불러온 사진에 현재 바디/필터/프레임 설정을 입혀 반환한다.
     func processImportedImage(_ image: UIImage, completion: @escaping (UIImage?) -> Void) {
         let snapshot = currentSettingsSnapshot
@@ -894,9 +1130,51 @@ extension CameraManager: AVCapturePhotoCaptureDelegate {
                 }
             }
             guard let processed = processed else { return }
+            // 필름 롤에 촬영 스펙과 함께 자동 기록
+            self.recordFilmRollPhoto(processed, settings: snapshot, timestamp: timestamp)
             self.saveToLibrary(processed) { success in
                 if success {
                     self.setStatus("사진첩에 저장됨", clearAfter: 2.0)
+                }
+            }
+        }
+    }
+}
+
+// MARK: - AVCaptureFileOutputRecordingDelegate (빈티지 캠코더 녹화)
+
+extension CameraManager: AVCaptureFileOutputRecordingDelegate {
+    func fileOutput(_ output: AVCaptureFileOutput, didFinishRecordingTo outputFileURL: URL, from connections: [AVCaptureConnection], error: Error?) {
+        let settings = recordingSettings ?? currentSettingsSnapshot
+        let timestamp = recordingTimestamp ?? Date()
+        recordingSettings = nil
+        recordingTimestamp = nil
+        isMovieRecording = false
+        stopRecordingTimer()
+        DispatchQueue.main.async { [weak self] in
+            self?.isRecording = false
+            self?.recordingElapsed = 0
+        }
+        if let error = error {
+            let nsError = error as NSError
+            let finishedSuccessfully = (nsError.userInfo[AVErrorRecordingSuccessfullyFinishedKey] as? Bool) ?? false
+            if !finishedSuccessfully {
+                setStatus("녹화 실패: \(error.localizedDescription)", clearAfter: 3)
+                return
+            }
+        }
+        DispatchQueue.main.async { self.isProcessingVideo = true }
+        photoQueue.async { [weak self] in
+            guard let self else { return }
+            let processedURL = VideoFilmProcessor.process(recordedURL: outputFileURL, settings: settings, timestamp: timestamp)
+            let finalURL = processedURL ?? outputFileURL
+            self.recordFilmRollVideo(finalURL, settings: settings, timestamp: timestamp)
+            self.saveVideoToLibrary(finalURL) { success in
+                DispatchQueue.main.async {
+                    self.isProcessingVideo = false
+                    if success {
+                        self.setStatus("동영상이 사진첩에 저장됨", clearAfter: 2.5)
+                    }
                 }
             }
         }

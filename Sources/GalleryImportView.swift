@@ -4,6 +4,7 @@ import UIKit
 
 /// 기존 갤러리 사진을 불러와 현재 바디 모드의 필터·프레임·날짜 스탬프를 입히고 저장하는 화면.
 struct GalleryImportView: View {
+    @Environment(\.retroPalette) private var palette
     @ObservedObject var camera: CameraManager
     @Environment(\.dismiss) private var dismiss
 
@@ -18,7 +19,7 @@ struct GalleryImportView: View {
     var body: some View {
         NavigationStack {
             ZStack {
-                RetroTheme.bodyBlack.ignoresSafeArea()
+                palette.bodyBlack.ignoresSafeArea()
                 ScrollView {
                     VStack(spacing: 14) {
                         PhotosPicker(selection: $selectedItem, matching: .images, photoLibrary: .shared()) {
@@ -27,22 +28,22 @@ struct GalleryImportView: View {
                                 Text(processedImage == nil ? "사진첩에서 사진 불러오기" : "다른 사진 고르기")
                             }
                             .font(.system(size: 14, weight: .bold, design: .monospaced))
-                            .foregroundColor(RetroTheme.bodyBlack)
+                            .foregroundColor(palette.bodyBlack)
                             .padding(.horizontal, 16)
                             .padding(.vertical, 12)
                             .frame(maxWidth: .infinity)
-                            .background(RoundedRectangle(cornerRadius: 8).fill(RetroTheme.amber))
+                            .background(RoundedRectangle(cornerRadius: 8).fill(palette.amber))
                         }
                         .buttonStyle(.plain)
 
                         // 현재 입혀질 설정 요약 (상단 LCD 스타일)
                         HStack(spacing: 6) {
                             Circle()
-                                .fill(camera.settings.bodyMode == .leica ? RetroTheme.leicaRed : RetroTheme.amber)
+                                .fill(camera.settings.bodyMode == .leica ? palette.leicaRed : palette.amber)
                                 .frame(width: 6, height: 6)
                             Text(camera.settings.summaryText())
                                 .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                                .foregroundColor(RetroTheme.lcdAmber)
+                                .foregroundColor(palette.lcdAmber)
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.7)
                             Spacer(minLength: 0)
@@ -57,16 +58,16 @@ struct GalleryImportView: View {
                             Text("아웃포커싱 F값 (배경 흐림)")
                                 .font(.system(size: 9, weight: .bold, design: .monospaced))
                                 .tracking(0.5)
-                                .foregroundColor(RetroTheme.textDim)
+                                .foregroundColor(palette.textDim)
                             ApertureSelectorView(aperture: $camera.settings.apertureBlur)
                         }
 
                         if isLoading {
                             VStack(spacing: 8) {
-                                ProgressView().tint(RetroTheme.amber)
+                                ProgressView().tint(palette.amber)
                                 Text("필터 · 프레임 적용 중…")
                                     .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                                    .foregroundColor(RetroTheme.textDim)
+                                    .foregroundColor(palette.textDim)
                             }
                             .padding(.vertical, 40)
                         } else if let processedImage = processedImage {
@@ -84,13 +85,13 @@ struct GalleryImportView: View {
                                     Text(didSave ? "사진첩에 저장됨" : (isSaving ? "저장 중…" : "사진첩에 저장"))
                                 }
                                 .font(.system(size: 14, weight: .bold, design: .monospaced))
-                                .foregroundColor(RetroTheme.paperWhite)
+                                .foregroundColor(palette.paperWhite)
                                 .padding(.horizontal, 16)
                                 .padding(.vertical, 12)
                                 .frame(maxWidth: .infinity)
                                 .background(
                                     RoundedRectangle(cornerRadius: 8)
-                                        .fill(didSave ? Color(hex: 0x2E5B34) : RetroTheme.leicaRed)
+                                        .fill(didSave ? Color(hex: 0x2E5B34) : palette.leicaRed)
                                 )
                             }
                             .buttonStyle(.plain)
@@ -99,10 +100,10 @@ struct GalleryImportView: View {
                             VStack(spacing: 8) {
                                 Image(systemName: "photo.stack")
                                     .font(.system(size: 34, weight: .light))
-                                    .foregroundColor(RetroTheme.amber.opacity(0.7))
+                                    .foregroundColor(palette.amber.opacity(0.7))
                                 Text("사진을 고르면 현재 바디 모드(LEICA M / CCD 2004)의\n필터 · 프레임 · 날짜 스탬프가 입혀집니다.")
                                     .font(.system(size: 11, weight: .medium))
-                                    .foregroundColor(RetroTheme.textDim)
+                                    .foregroundColor(palette.textDim)
                                     .multilineTextAlignment(.center)
                             }
                             .padding(.vertical, 36)
@@ -123,7 +124,7 @@ struct GalleryImportView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("닫기") { dismiss() }
-                        .foregroundColor(RetroTheme.amber)
+                        .foregroundColor(palette.amber)
                 }
             }
         }

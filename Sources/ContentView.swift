@@ -18,6 +18,63 @@ enum RetroTheme {
     static let textDim = Color(hex: 0x9A9C9F)
 }
 
+
+// MARK: - Brand-Adaptive Palette (FilmLook → CameraBrandTheme 실시간 UI 테마)
+
+/// `CameraBrandTheme`의 색상 값을 SwiftUI `Color`로 풀어낸 팔레트.
+/// `ContentView`가 현재 `camera.settings.brandTheme`으로 만들어 Environment로 주입하면
+/// 필름 룩/브랜드가 바뀔 때마다 카메라 UI 전체가 실시간으로 바뀐다.
+struct RetroPalette: Equatable {
+    let theme: CameraBrandTheme
+    let bodyBlack: Color
+    let panel: Color
+    let deckTop: Color
+    let deckBottom: Color
+    let deckBorder: Color
+    let lcdTop: Color
+    let lcdBottom: Color
+    let lcdBorder: Color
+    let lcdBright: Color
+    let lcdAmber: Color
+    let lcdDim: Color
+    let leicaRed: Color
+    let amber: Color
+    let paperWhite: Color
+    let textDim: Color
+    let isLightLCD: Bool
+
+    init(theme: CameraBrandTheme) {
+        self.theme = theme
+        bodyBlack = Color(hex: theme.bodyHex)
+        panel = Color(hex: theme.panelHex)
+        deckTop = Color(hex: theme.deckTopHex)
+        deckBottom = Color(hex: theme.deckBottomHex)
+        deckBorder = Color(hex: theme.deckBorderHex)
+        lcdTop = Color(hex: theme.lcdTopHex)
+        lcdBottom = Color(hex: theme.lcdBottomHex)
+        lcdBorder = Color(hex: theme.lcdBorderHex)
+        lcdBright = Color(hex: theme.lcdPrimaryHex)
+        lcdAmber = Color(hex: theme.lcdAccentHex)
+        lcdDim = Color(hex: theme.lcdDimHex)
+        leicaRed = Color(hex: theme.pointHex)
+        amber = Color(hex: theme.accentHex)
+        paperWhite = Color(hex: theme.textPrimaryHex)
+        textDim = Color(hex: theme.textDimHex)
+        isLightLCD = theme.isLightLCDPanel
+    }
+}
+
+private struct RetroPaletteKey: EnvironmentKey {
+    static var defaultValue: RetroPalette { RetroPalette(theme: .leica) }
+}
+
+extension EnvironmentValues {
+    var retroPalette: RetroPalette {
+        get { self[RetroPaletteKey.self] }
+        set { self[RetroPaletteKey.self] = newValue }
+    }
+}
+
 extension Color {
     init(hex: UInt32, opacity: Double = 1.0) {
         let r = Double((hex >> 16) & 0xFF) / 255.0
@@ -68,8 +125,10 @@ struct ContentView: View {
     @State private var isGuideEnabled = false
     @State private var guideScene: ProGuideScene = .portrait
     @State private var showCheatSheet = false
+    @State private var showFilmRoll = false
 
     var body: some View {
+        let palette = RetroPalette(theme: camera.settings.brandTheme)
         GeometryReader { geo in
             let isLandscape = geo.size.width > geo.size.height
             Group {
@@ -84,10 +143,10 @@ struct ContentView: View {
                 if let message = camera.statusMessage {
                     Text(message)
                         .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                        .foregroundColor(RetroTheme.bodyBlack)
+                        .foregroundColor(palette.bodyBlack)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 6)
-                        .background(Capsule().fill(RetroTheme.amber))
+                        .background(Capsule().fill(palette.amber))
                         .padding(.top, isLandscape ? 8 : 66)
                         .transition(.opacity)
                 }
@@ -105,14 +164,20 @@ struct ContentView: View {
                 level.stop()
             }
         }
-        .background(RetroTheme.bodyBlack.ignoresSafeArea())
+        .background(palette.bodyBlack.ignoresSafeArea())
         .preferredColorScheme(.dark)
         .statusBarHidden(true)
         .sheet(isPresented: $showGallery) {
             GalleryImportView(camera: camera)
+                .environment(\.retroPalette, palette)
         }
         .sheet(isPresented: $showCheatSheet) {
             ProGuideCheatSheetView()
+                .environment(\.retroPalette, palette)
+        }
+        .sheet(isPresented: $showFilmRoll) {
+            FilmRollSheet(camera: camera)
+                .environment(\.retroPalette, palette)
         }
         .alert("카메라 권한 필요", isPresented: $camera.permissionDenied) {
             Button("설정으로 이동") {
@@ -127,6 +192,7 @@ struct ContentView: View {
         .onReceive(NotificationCenter.default.publisher(for: UIDevice.orientationDidChangeNotification)) { _ in
             camera.syncInterfaceOrientation()
         }
+        .environment(\.retroPalette, palette)
     }
 
     // 세로: 상단 LCD 바 → 광학 뷰파인더 → 하단 물리 다이얼 컨트롤 데크
@@ -145,7 +211,7 @@ struct ContentView: View {
                 guideScene: $guideScene
             )
             .frame(height: viewfinderHeight)
-            ControlDeckView(camera: camera, showGallery: $showGallery, isLandscape: false)
+            ControlDeckView(camera: camera, showGallery: $showGallery, showFilmRoll: $showFilmRoll, isLandscape: false)
                 .frame(height: deckHeight)
         }
         .padding(.horizontal, 8)
@@ -173,7 +239,7 @@ struct ContentView: View {
                 .frame(height: viewfinderHeight)
             }
             .frame(width: leftWidth)
-            ControlDeckView(camera: camera, showGallery: $showGallery, isLandscape: true)
+            ControlDeckView(camera: camera, showGallery: $showGallery, showFilmRoll: $showFilmRoll, isLandscape: true)
                 .frame(width: deckWidth)
         }
         .padding(.horizontal, 8)
@@ -184,6 +250,7 @@ struct ContentView: View {
 // MARK: - Top DSLR Info LCD Bar
 
 struct DslrTopLCDBarView: View {
+    @Environment(\.retroPalette) private var palette
     @ObservedObject var camera: CameraManager
     @Binding var isGuideEnabled: Bool
     @Binding var showCheatSheet: Bool
@@ -195,7 +262,7 @@ struct DslrTopLCDBarView: View {
             liveExposure: camera.liveExposure,
             physicalApertureSupported: camera.physicalApertureSupported
         )
-        let accent = settings.bodyMode == .leica ? RetroTheme.leicaRed : RetroTheme.amber
+        let accent = settings.bodyMode == .leica ? palette.leicaRed : palette.amber
 
         VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 7) {
@@ -203,33 +270,34 @@ struct DslrTopLCDBarView: View {
                     Circle()
                         .fill(accent)
                         .frame(width: 7, height: 7)
-                    Text(readout.bodyBadgeText)
+                    Text(palette.theme.brandName)
                         .font(.system(size: 11.5, weight: .heavy, design: .monospaced))
-                        .foregroundColor(RetroTheme.lcdBright)
+                        .foregroundColor(palette.lcdBright)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.65)
                 }
                 Text(readout.filterText + (settings.bodyMode == .leica ? " · \(readout.focalText)" : ""))
                     .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
-                    .foregroundColor(RetroTheme.lcdAmber)
+                    .foregroundColor(palette.lcdAmber)
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
                 Spacer(minLength: 2)
                 if settings.exposureMode == .manual {
                     Text("M")
                         .font(.system(size: 9, weight: .black, design: .monospaced))
-                        .foregroundColor(RetroTheme.bodyBlack)
+                        .foregroundColor(palette.bodyBlack)
                         .padding(.horizontal, 4)
                         .padding(.vertical, 1)
-                        .background(RoundedRectangle(cornerRadius: 2).fill(RetroTheme.lcdAmber))
+                        .background(RoundedRectangle(cornerRadius: 2).fill(palette.lcdAmber))
                 }
                 Text(settings.photoResolution.shortTitle)
                     .font(.system(size: 8.5, weight: .bold, design: .monospaced))
-                    .foregroundColor(RetroTheme.lcdDim)
+                    .foregroundColor(palette.lcdDim)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
                 Text(readout.evText)
                     .font(.system(size: 10.5, weight: .bold, design: .monospaced))
-                    .foregroundColor(abs(settings.exposureEV) > 0.001 ? RetroTheme.lcdAmber : RetroTheme.lcdDim)
+                    .foregroundColor(abs(settings.exposureEV) > 0.001 ? palette.lcdAmber : palette.lcdDim)
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
                 HStack(spacing: 5) {
@@ -237,22 +305,22 @@ struct DslrTopLCDBarView: View {
                         systemName: settings.timer == .off ? "timer" : "timer.circle.fill",
                         text: settings.timer == .off ? nil : settings.timer.lcdText,
                         active: settings.timer != .off,
-                        accent: RetroTheme.lcdAmber
+                        accent: palette.lcdAmber
                     )
                     lcdStatusIcon(
                         systemName: settings.flashMode.symbolName,
                         text: settings.flashMode == .auto ? "A" : nil,
                         active: settings.flashMode != .off,
-                        accent: RetroTheme.lcdAmber
+                        accent: palette.lcdAmber
                     )
                     // 지속광 라이트(토치) 상태 표시 — 전면 카메라에서는 항상 OFF로 표시된다.
                     Image(systemName: settings.isTorchActive ? "flashlight.on.fill" : "flashlight.off.fill")
                         .font(.system(size: 10, weight: .semibold))
-                        .foregroundColor(settings.isTorchActive ? RetroTheme.lcdAmber : RetroTheme.lcdDim)
+                        .foregroundColor(settings.isTorchActive ? palette.lcdAmber : palette.lcdDim)
                         .accessibilityLabel(settings.isTorchActive ? "라이트 켜짐" : "라이트 꺼짐")
                     Image(systemName: settings.overlayStampEnabled ? "captions.bubble.fill" : "captions.bubble")
                         .font(.system(size: 10, weight: .semibold))
-                        .foregroundColor(settings.overlayStampEnabled ? RetroTheme.lcdAmber : RetroTheme.lcdDim)
+                        .foregroundColor(settings.overlayStampEnabled ? palette.lcdAmber : palette.lcdDim)
                 }
             }
 
@@ -263,7 +331,7 @@ struct DslrTopLCDBarView: View {
                     Text(readout.isoText)
                 }
                 .font(.system(size: 12, weight: .bold, design: .monospaced))
-                .foregroundColor(RetroTheme.lcdBright)
+                .foregroundColor(palette.lcdBright)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
 
@@ -271,26 +339,40 @@ struct DslrTopLCDBarView: View {
 
                 Text("▭ \(readout.ratioText)")
                     .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
-                    .foregroundColor(RetroTheme.lcdAmber)
+                    .foregroundColor(palette.lcdAmber)
 
                 if settings.bodyMode == .leica {
                     HStack(spacing: 4) {
                         ForEach(LeicaFocalLength.allCases) { focal in
                             Text("\(focal.rawValue)")
                                 .font(.system(size: 9.5, weight: settings.focalLength == focal ? .heavy : .medium, design: .monospaced))
-                                .foregroundColor(settings.focalLength == focal ? RetroTheme.bodyBlack : RetroTheme.lcdDim)
+                                .foregroundColor(settings.focalLength == focal ? palette.bodyBlack : palette.lcdDim)
                                 .padding(.horizontal, 4)
                                 .padding(.vertical, 1.5)
                                 .background(
                                     RoundedRectangle(cornerRadius: 2)
-                                        .fill(settings.focalLength == focal ? RetroTheme.lcdAmber : Color.clear)
+                                        .fill(settings.focalLength == focal ? palette.lcdAmber : Color.clear)
                                 )
                         }
                     }
-                } else {
+                } else if settings.bodyMode == .ccd {
                     Text(settings.ccdDateStampEnabled ? "DATE \(DateStampFormatter.yearBadgeTitle(for: Date(), calendar: DateStampFormatter.defaultCalendar()))" : "DATE OFF")
                         .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
-                        .foregroundColor(settings.ccdDateStampEnabled ? RetroTheme.lcdAmber : RetroTheme.lcdDim)
+                        .foregroundColor(settings.ccdDateStampEnabled ? palette.lcdAmber : palette.lcdDim)
+                } else {
+                    HStack(spacing: 4) {
+                        if palette.theme.usesEmeraldFilmWindow {
+                            RoundedRectangle(cornerRadius: 1.5)
+                                .fill(palette.amber)
+                                .frame(width: 18, height: 9)
+                                .overlay(RoundedRectangle(cornerRadius: 1.5).stroke(Color.white.opacity(0.5), lineWidth: 0.6))
+                        }
+                        Text(palette.theme.shortBadge)
+                            .font(.system(size: 9.5, weight: .heavy, design: .monospaced))
+                            .foregroundColor(palette.lcdAmber)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                    }
                 }
 
                 // 초보자 프로 가이드(GUIDE) + 치트시트(?) 버튼
@@ -301,16 +383,16 @@ struct DslrTopLCDBarView: View {
                         Text("GUIDE")
                             .font(.system(size: 8.5, weight: .black, design: .monospaced))
                             .tracking(0.3)
-                            .foregroundColor(isGuideEnabled ? RetroTheme.bodyBlack : RetroTheme.lcdBright)
+                            .foregroundColor(isGuideEnabled ? palette.bodyBlack : palette.lcdBright)
                             .padding(.horizontal, 5)
                             .padding(.vertical, 3)
                             .background(
                                 RoundedRectangle(cornerRadius: 3)
-                                    .fill(isGuideEnabled ? RetroTheme.amber : Color(hex: 0x2A2B2E))
+                                    .fill(isGuideEnabled ? palette.amber : Color(hex: 0x2A2B2E))
                             )
                             .overlay(
                                 RoundedRectangle(cornerRadius: 3)
-                                    .stroke(RetroTheme.amber.opacity(isGuideEnabled ? 0.0 : 0.6), lineWidth: 0.8)
+                                    .stroke(palette.amber.opacity(isGuideEnabled ? 0.0 : 0.6), lineWidth: 0.8)
                             )
                     }
                     .buttonStyle(.plain)
@@ -321,12 +403,12 @@ struct DslrTopLCDBarView: View {
                     } label: {
                         Text("?")
                             .font(.system(size: 10, weight: .black, design: .monospaced))
-                            .foregroundColor(RetroTheme.lcdBright)
+                            .foregroundColor(palette.lcdBright)
                             .frame(width: 18, height: 18)
                             .background(RoundedRectangle(cornerRadius: 3).fill(Color(hex: 0x2A2B2E)))
                             .overlay(
                                 RoundedRectangle(cornerRadius: 3)
-                                    .stroke(RetroTheme.amber.opacity(0.6), lineWidth: 0.8)
+                                    .stroke(palette.amber.opacity(0.6), lineWidth: 0.8)
                             )
                     }
                     .buttonStyle(.plain)
@@ -341,7 +423,7 @@ struct DslrTopLCDBarView: View {
             RoundedRectangle(cornerRadius: 5)
                 .fill(
                     LinearGradient(
-                        colors: [Color(hex: 0x15180F), Color(hex: 0x0B0D09)],
+                        colors: [palette.lcdTop, palette.lcdBottom],
                         startPoint: .top,
                         endPoint: .bottom
                     )
@@ -349,13 +431,24 @@ struct DslrTopLCDBarView: View {
         )
         .overlay(
             RoundedRectangle(cornerRadius: 5)
-                .stroke(Color(hex: 0x3B3F33), lineWidth: 1)
+                .stroke(palette.lcdBorder, lineWidth: 1)
         )
         .overlay(
             RoundedRectangle(cornerRadius: 3)
-                .stroke(RetroTheme.lcdAmber.opacity(0.14), lineWidth: 0.6)
+                .stroke(palette.lcdAmber.opacity(0.14), lineWidth: 0.6)
                 .padding(2.5)
         )
+        .overlay(alignment: .top) {
+            if palette.theme.usesYellowStripe {
+                VStack(spacing: 1.5) {
+                    Rectangle().fill(palette.amber).frame(height: 2.5)
+                    Rectangle().fill(palette.amber.opacity(0.55)).frame(height: 1.2)
+                }
+                .padding(.horizontal, 6)
+                .padding(.top, 2)
+                .allowsHitTesting(false)
+            }
+        }
     }
 
     @ViewBuilder
@@ -368,13 +461,14 @@ struct DslrTopLCDBarView: View {
                     .font(.system(size: 8.5, weight: .bold, design: .monospaced))
             }
         }
-        .foregroundColor(active ? accent : RetroTheme.lcdDim)
+        .foregroundColor(active ? accent : palette.lcdDim)
     }
 }
 
 // MARK: - Optical Viewfinder
 
 struct ViewfinderContainer: View {
+    @Environment(\.retroPalette) private var palette
     @ObservedObject var camera: CameraManager
     @ObservedObject var level: HorizonLevelMonitor
     let isLandscape: Bool
@@ -452,6 +546,12 @@ struct ViewfinderContainer: View {
                             if settings.bodyMode == .ccd && settings.ccdDateStampEnabled {
                                 DateStampPreviewView(settings: settings, size: size)
                             }
+                            if settings.bodyMode == .polaroid && settings.polaroidFrameEnabled {
+                                PolaroidFooterPreviewView(size: size)
+                            }
+                            if palette.theme.usesWaistLevelSquareFinder {
+                                WaistLevelFinderOverlayView()
+                            }
                             // 실시간 노출 히스토그램 (32빈 · 토글 가능)
                             if settings.histogramEnabled {
                                 VStack {
@@ -473,12 +573,12 @@ struct ViewfinderContainer: View {
                                     Spacer()
                                     HStack(spacing: 6) {
                                         ProgressView()
-                                            .tint(RetroTheme.amber)
+                                            .tint(palette.amber)
                                             .scaleEffect(0.75)
                                         Text("PROCESSING")
                                             .font(.system(size: 9, weight: .bold, design: .monospaced))
                                             .tracking(1.0)
-                                            .foregroundColor(RetroTheme.lcdBright)
+                                            .foregroundColor(palette.lcdBright)
                                     }
                                     .padding(.horizontal, 10)
                                     .padding(.vertical, 5)
@@ -525,6 +625,45 @@ struct ViewfinderContainer: View {
                 }
                 .frame(width: fitted.width, height: fitted.height)
                 .position(x: container.width / 2, y: container.height / 2)
+
+                // PHOTO ↔ VIDEO 캡처 모드 토글 · REC 타이머 · 90s 캠코더 오버레이
+                VStack(spacing: 4) {
+                    CaptureModeToggleView(
+                        mode: Binding(
+                            get: { camera.settings.captureMode },
+                            set: { newMode in
+                                guard !camera.isRecording else { return }
+                                camera.settings.captureMode = newMode
+                            }
+                        ),
+                        isRecording: camera.isRecording
+                    )
+                    .padding(.top, 6)
+                    if camera.isRecording {
+                        HStack(spacing: 5) {
+                            Circle()
+                                .fill(Color(hex: 0xFF3B30))
+                                .frame(width: 7, height: 7)
+                            Text(CamcorderTimecode.recLabel(seconds: camera.recordingElapsed))
+                                .font(.system(size: 11, weight: .heavy, design: .monospaced))
+                                .foregroundColor(Color(hex: 0xFFD9D2))
+                        }
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4)
+                        .background(RoundedRectangle(cornerRadius: 4).fill(Color.black.opacity(0.65)))
+                    }
+                    Spacer()
+                    if settings.captureMode == .video && settings.camcorderOverlayEnabled {
+                        HStack {
+                            CamcorderClockOverlayView()
+                            Spacer()
+                        }
+                        .padding(.horizontal, 8)
+                        .padding(.bottom, zoomBarBottomPadding(size: fitted, settings: settings) + 36)
+                    }
+                }
+                .frame(width: fitted.width, height: fitted.height)
+                .position(x: container.width / 2, y: container.height / 2)
             }
         }
         .background(Color(hex: 0x070708))
@@ -552,12 +691,18 @@ struct ViewfinderContainer: View {
         if settings.bodyMode == .leica && settings.leicaWatermarkEnabled {
             return max(28, size.width * 0.115) + 8
         }
+        if settings.bodyMode == .polaroid && settings.polaroidFrameEnabled {
+            return max(30, size.width * 0.16) + 8
+        }
         return size.height * 0.115
     }
 
     private func zoomBarBottomPadding(size: CGSize, settings: RetroSettings) -> CGFloat {
         if settings.bodyMode == .leica && settings.leicaWatermarkEnabled {
             return max(28, size.width * 0.115) + 6
+        }
+        if settings.bodyMode == .polaroid && settings.polaroidFrameEnabled {
+            return max(34, size.width * 0.16) + 6
         }
         return max(34, size.height * 0.10)
     }
@@ -569,11 +714,11 @@ struct ViewfinderContainer: View {
             VStack(spacing: 6) {
                 Image(systemName: camera.permissionDenied ? "camera.fill" : "camera.aperture")
                     .font(.system(size: 24, weight: .light))
-                    .foregroundColor(RetroTheme.amber.opacity(0.7))
+                    .foregroundColor(palette.amber.opacity(0.7))
                 Text(camera.permissionDenied ? "카메라 권한이 필요합니다" : (camera.cameraUnavailable ? "카메라를 찾을 수 없습니다" : "VIEWFINDER READY…"))
                     .font(.system(size: 10, weight: .semibold, design: .monospaced))
                     .tracking(1.5)
-                    .foregroundColor(RetroTheme.textDim)
+                    .foregroundColor(palette.textDim)
             }
         }
         .frame(width: size.width, height: size.height)
@@ -582,14 +727,12 @@ struct ViewfinderContainer: View {
     private func modeChip(settings: RetroSettings) -> some View {
         HStack(spacing: 5) {
             Circle()
-                .fill(settings.bodyMode == .leica ? RetroTheme.leicaRed : RetroTheme.amber)
+                .fill(settings.bodyMode == .leica ? palette.leicaRed : palette.amber)
                 .frame(width: 5, height: 5)
-            Text(settings.bodyMode == .leica
-                 ? "LEICA M · \(settings.leicaPreset.rawValue) \(settings.zoomLevel.focalLabel)"
-                 : "CCD 2004 · \(settings.ccdPreset.displayTitle)")
+            Text("\(palette.theme.shortBadge) · \(settings.activePresetTitle)" + (settings.bodyMode == .leica ? " \(settings.zoomLevel.focalLabel)" : ""))
                 .font(.system(size: 8.5, weight: .bold, design: .monospaced))
                 .tracking(0.4)
-                .foregroundColor(RetroTheme.lcdBright.opacity(0.92))
+                .foregroundColor(palette.lcdBright.opacity(0.92))
                 .lineLimit(1)
         }
         .padding(.horizontal, 7)
@@ -602,6 +745,7 @@ struct ViewfinderContainer: View {
 // MARK: - Viewfinder Overlays
 
 struct FrameLineOverlayView: View {
+    @Environment(\.retroPalette) private var palette
     let focalLength: LeicaFocalLength
 
     var body: some View {
@@ -651,6 +795,7 @@ struct FrameLineOverlayView: View {
 }
 
 struct RuleOfThirdsOverlay: View {
+    @Environment(\.retroPalette) private var palette
     var body: some View {
         GeometryReader { geo in
             Path { path in
@@ -673,6 +818,7 @@ struct RuleOfThirdsOverlay: View {
 
 /// 중앙 AF 측거점: 코너 브래킷 `[ + ]` + 십자선
 struct AFPointReticleView: View {
+    @Environment(\.retroPalette) private var palette
     var body: some View {
         GeometryReader { geo in
             let cx = geo.size.width / 2
@@ -716,6 +862,7 @@ struct AFPointReticleView: View {
 }
 
 struct TapFocusBoxView: View {
+    @Environment(\.retroPalette) private var palette
     let point: CGPoint
     let size: CGSize
     @State private var expanded = true
@@ -728,10 +875,10 @@ struct TapFocusBoxView: View {
         let clampedY = min(max(y, boxSize / 2), max(boxSize / 2, size.height - boxSize / 2))
         ZStack {
             RoundedRectangle(cornerRadius: 2)
-                .stroke(RetroTheme.amber, lineWidth: 1.6)
+                .stroke(palette.amber, lineWidth: 1.6)
                 .frame(width: expanded ? boxSize * 1.25 : boxSize, height: expanded ? boxSize * 1.25 : boxSize)
                 .opacity(expanded ? 0.55 : 1.0)
-                .shadow(color: RetroTheme.amber.opacity(0.75), radius: 2)
+                .shadow(color: palette.amber.opacity(0.75), radius: 2)
         }
         .position(x: clampedX, y: clampedY)
         .onAppear {
@@ -744,6 +891,7 @@ struct TapFocusBoxView: View {
 }
 
 struct ElectronicLevelBarView: View {
+    @Environment(\.retroPalette) private var palette
     let roll: Double
     let isLandscape: Bool
     var isActive: Bool = true
@@ -751,7 +899,7 @@ struct ElectronicLevelBarView: View {
     var body: some View {
         let degrees = LevelMath.tiltDegrees(rawRollRadians: roll, isLandscape: isLandscape)
         let level = LevelMath.isLevel(tiltDegrees: degrees)
-        let indicatorColor = level ? Color(hex: 0x8FE38F) : RetroTheme.amber
+        let indicatorColor = level ? Color(hex: 0x8FE38F) : palette.amber
         let fraction = CGFloat(LevelMath.normalizedIndicator(tiltDegrees: degrees))
         GeometryReader { geo in
             let w = geo.size.width
@@ -784,6 +932,7 @@ struct ElectronicLevelBarView: View {
 
 /// 라이카 하단 화이트 워터마크 프레임의 실시간 미리보기 (저장본과 같은 비율/문구)
 struct LeicaFooterPreviewView: View {
+    @Environment(\.retroPalette) private var palette
     let settings: RetroSettings
     let size: CGSize
 
@@ -794,7 +943,7 @@ struct LeicaFooterPreviewView: View {
             Spacer()
             HStack(spacing: size.width * 0.012) {
                 Circle()
-                    .fill(RetroTheme.leicaRed)
+                    .fill(palette.leicaRed)
                     .frame(width: size.width * 0.023, height: size.width * 0.023)
                 VStack(alignment: .leading, spacing: 0) {
                     Text(metadata.signature)
@@ -830,6 +979,7 @@ struct LeicaFooterPreviewView: View {
 
 /// CCD 주황/레드 LED 도트 날짜 스탬프의 실시간 미리보기
 struct DateStampPreviewView: View {
+    @Environment(\.retroPalette) private var palette
     let settings: RetroSettings
     let size: CGSize
 
@@ -841,9 +991,9 @@ struct DateStampPreviewView: View {
                 Spacer()
                 Text(text)
                     .font(.system(size: max(10, size.width * 0.052), weight: .heavy, design: .monospaced))
-                    .foregroundColor(RetroTheme.amber)
+                    .foregroundColor(palette.amber)
                     .shadow(color: Color(hex: 0xFF3A1E).opacity(0.9), radius: 3)
-                    .shadow(color: RetroTheme.amber.opacity(0.6), radius: 1)
+                    .shadow(color: palette.amber.opacity(0.6), radius: 1)
                     .padding(.trailing, size.width * 0.035)
                     .padding(.bottom, size.height * 0.035)
             }
@@ -853,6 +1003,7 @@ struct DateStampPreviewView: View {
 }
 
 struct CountdownOverlayView: View {
+    @Environment(\.retroPalette) private var palette
     let remaining: Int
 
     var body: some View {
@@ -861,13 +1012,163 @@ struct CountdownOverlayView: View {
             VStack(spacing: 4) {
                 Text("\(remaining)")
                     .font(.system(size: 62, weight: .black, design: .monospaced))
-                    .foregroundColor(RetroTheme.amber)
-                    .shadow(color: RetroTheme.amber.opacity(0.75), radius: 8)
+                    .foregroundColor(palette.amber)
+                    .shadow(color: palette.amber.opacity(0.75), radius: 8)
                 Text("TAP SHUTTER TO CANCEL")
                     .font(.system(size: 8, weight: .bold, design: .monospaced))
                     .tracking(1.0)
-                    .foregroundColor(RetroTheme.lcdBright.opacity(0.85))
+                    .foregroundColor(palette.lcdBright.opacity(0.85))
             }
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+// MARK: - Brand / Mode Specific Viewfinder & Theme Overlays
+
+/// 폴라로이드 SX-70 즉석 화이트 하단 여백 실시간 미리보기
+struct PolaroidFooterPreviewView: View {
+    @Environment(\.retroPalette) private var palette
+    let size: CGSize
+
+    var body: some View {
+        let side = max(4, size.width * 0.065)
+        VStack(spacing: 0) {
+            Spacer(minLength: 0)
+            HStack {
+                Text("POLAROID SX-70")
+                    .font(.system(size: max(6, size.width * 0.026), weight: .semibold))
+                    .foregroundColor(Color(hex: 0x2B2620))
+                Spacer()
+                Text(DateStampFormatter.leicaDateText(for: Date(), calendar: DateStampFormatter.defaultCalendar()))
+                    .font(.system(size: max(5, size.width * 0.020), weight: .medium, design: .monospaced))
+                    .foregroundColor(Color(hex: 0x6E665C))
+            }
+            .padding(.horizontal, max(8, size.width * 0.05))
+            .padding(.top, max(4, size.width * 0.02))
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, side)
+        .padding(.bottom, max(3, side * 0.5))
+        .frame(width: size.width, height: max(28, size.width * 0.16))
+        .background(Color(hex: 0xF7F4EA))
+        .allowsHitTesting(false)
+    }
+}
+
+/// 하셀블라드 500C/M 6×6 중형 웨스트레벨 파인더 가이드 (1:1 정사각형 · 크로스헤어 · 배지)
+struct WaistLevelFinderOverlayView: View {
+    @Environment(\.retroPalette) private var palette
+
+    var body: some View {
+        GeometryReader { geo in
+            let side = min(geo.size.width, geo.size.height) * 0.80
+            let rect = CGRect(
+                x: (geo.size.width - side) / 2,
+                y: (geo.size.height - side) / 2,
+                width: side,
+                height: side
+            )
+            ZStack {
+                Path { path in
+                    path.addRect(rect)
+                    let third = side / 3
+                    for index in 1...2 {
+                        let x = rect.minX + third * CGFloat(index)
+                        path.move(to: CGPoint(x: x, y: rect.minY))
+                        path.addLine(to: CGPoint(x: x, y: rect.maxY))
+                        let y = rect.minY + third * CGFloat(index)
+                        path.move(to: CGPoint(x: rect.minX, y: y))
+                        path.addLine(to: CGPoint(x: rect.maxX, y: y))
+                    }
+                    path.move(to: CGPoint(x: rect.midX, y: rect.midY - 14))
+                    path.addLine(to: CGPoint(x: rect.midX, y: rect.midY + 14))
+                    path.move(to: CGPoint(x: rect.midX - 14, y: rect.midY))
+                    path.addLine(to: CGPoint(x: rect.midX + 14, y: rect.midY))
+                }
+                .stroke(Color.white.opacity(0.55), style: StrokeStyle(lineWidth: 1.1, dash: [6, 4]))
+
+                VStack(spacing: 1) {
+                    Text("HASSELBLAD 500C/M")
+                        .font(.system(size: 9.5, weight: .heavy, design: .monospaced))
+                        .tracking(0.6)
+                    Text("6×6 · WAIST-LEVEL FINDER")
+                        .font(.system(size: 7, weight: .bold, design: .monospaced))
+                        .tracking(0.5)
+                }
+                .foregroundColor(palette.amber)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(RoundedRectangle(cornerRadius: 4).fill(Color.black.opacity(0.62)))
+                .overlay(RoundedRectangle(cornerRadius: 4).stroke(palette.amber.opacity(0.65), lineWidth: 0.8))
+                .position(x: rect.midX, y: rect.minY + 14)
+            }
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+/// 뷰파인더 상단 PHOTO ↔ VIDEO 캡처 모드 토글
+struct CaptureModeToggleView: View {
+    @Environment(\.retroPalette) private var palette
+    @Binding var mode: CaptureMode
+    let isRecording: Bool
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(CaptureMode.allCases) { item in
+                Button {
+                    guard !isRecording else { return }
+                    mode = item
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                } label: {
+                    HStack(spacing: 3) {
+                        Image(systemName: item.symbolName)
+                            .font(.system(size: 8, weight: .bold))
+                        Text(item.displayTitle)
+                            .font(.system(size: 8.5, weight: .heavy, design: .monospaced))
+                            .tracking(0.5)
+                    }
+                    .foregroundColor(
+                        mode == item
+                            ? (item == .video ? Color.white : palette.bodyBlack)
+                            : palette.lcdBright.opacity(0.9)
+                    )
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(
+                        RoundedRectangle(cornerRadius: 10)
+                            .fill(mode == item ? (item == .video ? Color(hex: 0xFF3B30) : palette.amber) : Color.black.opacity(0.5))
+                    )
+                }
+                .buttonStyle(.plain)
+                .disabled(isRecording)
+                .accessibilityLabel("\(item.koreanTitle) 모드 \(item.displayTitle)")
+            }
+        }
+        .padding(2)
+        .background(RoundedRectangle(cornerRadius: 12).fill(Color.black.opacity(0.55)))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(palette.amber.opacity(0.35), lineWidth: 0.7))
+        .opacity(isRecording ? 0.55 : 1.0)
+    }
+}
+
+/// VIDEO 모드에서 미리 보여 주는 90s 캠코더 시각/날짜 오버레이
+struct CamcorderClockOverlayView: View {
+    var body: some View {
+        TimelineView(.periodic(from: Date(), by: 1.0)) { context in
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(CamcorderOverlayFormatter.overlayLines(for: context.date), id: \.self) { line in
+                    Text(line)
+                        .font(.system(size: 9, weight: .heavy, design: .monospaced))
+                        .tracking(0.6)
+                        .foregroundColor(Color(hex: 0xFFC66B))
+                        .shadow(color: .black.opacity(0.85), radius: 1.5)
+                }
+            }
+            .padding(.horizontal, 6)
+            .padding(.vertical, 3)
+            .background(RoundedRectangle(cornerRadius: 3).fill(Color.black.opacity(0.35)))
         }
         .allowsHitTesting(false)
     }
@@ -876,8 +1177,10 @@ struct CountdownOverlayView: View {
 // MARK: - Physical Dial Control Deck
 
 struct ControlDeckView: View {
+    @Environment(\.retroPalette) private var palette
     @ObservedObject var camera: CameraManager
     @Binding var showGallery: Bool
+    @Binding var showFilmRoll: Bool
     let isLandscape: Bool
     @State private var showQuickMenu = false
 
@@ -905,16 +1208,16 @@ struct ControlDeckView: View {
                                 .font(.system(size: 8, weight: .bold, design: .monospaced))
                                 .tracking(0.5)
                         }
-                        .foregroundColor(showQuickMenu ? RetroTheme.bodyBlack : RetroTheme.lcdBright)
+                        .foregroundColor(showQuickMenu ? palette.bodyBlack : palette.lcdBright)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 7)
                         .background(
                             RoundedRectangle(cornerRadius: 5)
-                                .fill(showQuickMenu ? RetroTheme.amber : Color(hex: 0x2A2B2E))
+                                .fill(showQuickMenu ? palette.amber : Color(hex: 0x2A2B2E))
                         )
                         .overlay(
                             RoundedRectangle(cornerRadius: 5)
-                                .stroke(RetroTheme.amber.opacity(showQuickMenu ? 0.0 : 0.55), lineWidth: 1)
+                                .stroke(palette.amber.opacity(showQuickMenu ? 0.0 : 0.55), lineWidth: 1)
                         )
                     }
                     .buttonStyle(.plain)
@@ -944,8 +1247,8 @@ struct ControlDeckView: View {
                 // 3) 모드/필름 프리셋 휠
                 PresetWheelView(settings: $camera.settings)
 
-                // 4) 썸네일 / 대형 메탈 셔터 / 갤러리·전후면
-                ShutterRowView(camera: camera, showGallery: $showGallery, isLandscape: isLandscape)
+                // 4) 썸네일(필름 롤) / 대형 메탈 셔터 / 갤러리·전후면
+                ShutterRowView(camera: camera, showGallery: $showGallery, showFilmRoll: $showFilmRoll, isLandscape: isLandscape)
             }
             .padding(.horizontal, isLandscape ? 10 : 12)
             .padding(.vertical, isLandscape ? 8 : 10)
@@ -966,52 +1269,73 @@ struct ControlDeckView: View {
             RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .fill(
                     LinearGradient(
-                        colors: [RetroTheme.deckTop, RetroTheme.deckBottom],
+                        colors: [palette.deckTop, palette.deckBottom],
                         startPoint: .top,
                         endPoint: .bottom
                     )
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .stroke(Color(hex: 0x33353A), lineWidth: 1)
+                        .stroke(palette.deckBorder, lineWidth: 1)
                 )
+                .overlay(alignment: .top) {
+                    if palette.theme.usesChromeBezel {
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .fill(
+                                LinearGradient(
+                                    colors: [Color.white.opacity(0.22), Color.clear],
+                                    startPoint: .top,
+                                    endPoint: .center
+                                )
+                            )
+                            .frame(height: 26)
+                            .padding(.horizontal, 8)
+                            .padding(.top, 2)
+                            .allowsHitTesting(false)
+                    }
+                }
                 .shadow(color: .black.opacity(0.55), radius: 8, x: 0, y: 3)
         )
     }
 }
 
 struct BodyModeSwitchView: View {
+    @Environment(\.retroPalette) private var palette
     @Binding var mode: BodyMode
 
     var body: some View {
-        HStack(spacing: 0) {
-            ForEach(BodyMode.allCases) { item in
-                Button {
-                    mode = item
-                } label: {
-                    Text(item.displayTitle)
-                        .font(.system(size: 10, weight: .heavy, design: .monospaced))
-                        .tracking(0.4)
-                        .foregroundColor(mode == item ? RetroTheme.paperWhite : Color(hex: 0x8D8F94))
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 7)
-                        .frame(maxWidth: .infinity)
-                        .background(
-                            RoundedRectangle(cornerRadius: 4)
-                                .fill(
-                                    mode == item
-                                        ? (item == .leica ? RetroTheme.leicaRed.opacity(0.95) : RetroTheme.amber.opacity(0.95))
-                                        : Color.clear
-                                )
-                        )
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.75)
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 2) {
+                ForEach(BodyMode.allCases) { item in
+                    Button {
+                        mode = item
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    } label: {
+                        Text(item.shortTitle)
+                            .font(.system(size: 9, weight: .heavy, design: .monospaced))
+                            .tracking(0.3)
+                            .foregroundColor(mode == item ? palette.paperWhite : Color(hex: 0x8D8F94))
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 6)
+                            .background(
+                                RoundedRectangle(cornerRadius: 4)
+                                    .fill(
+                                        mode == item
+                                            ? palette.amber.opacity(0.95)
+                                            : Color.clear
+                                    )
+                            )
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("\\(item.displayTitle) 바디 모드")
                 }
-                .buttonStyle(.plain)
             }
+            .padding(2)
         }
-        .padding(2)
-        .frame(width: 150)
+        .frame(maxWidth: 228)
+        .fixedSize(horizontal: false, vertical: true)
         .background(RoundedRectangle(cornerRadius: 6).fill(Color(hex: 0x08080A)))
         .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color(hex: 0x3A3C41), lineWidth: 1))
     }
@@ -1019,6 +1343,7 @@ struct BodyModeSwitchView: View {
 
 /// -2 ... +2 EV 눈금 룰러/다이얼 (드래그로 1/3 스톱 조절)
 struct EVRulerView: View {
+    @Environment(\.retroPalette) private var palette
     @Binding var ev: Double
 
     var body: some View {
@@ -1027,18 +1352,18 @@ struct EVRulerView: View {
                 Text("EXPOSURE COMP")
                     .font(.system(size: 8, weight: .bold, design: .monospaced))
                     .tracking(0.9)
-                    .foregroundColor(RetroTheme.textDim)
+                    .foregroundColor(palette.textDim)
                 Spacer()
                 Text(ExposureDial.label(for: ev))
                     .font(.system(size: 11, weight: .bold, design: .monospaced))
-                    .foregroundColor(abs(ev) > 0.001 ? RetroTheme.amber : RetroTheme.lcdBright)
+                    .foregroundColor(abs(ev) > 0.001 ? palette.amber : palette.lcdBright)
             }
             GeometryReader { geo in
                 let width = geo.size.width
                 let inset: CGFloat = 12
                 let usable = max(1, width - inset * 2)
                 let indicatorX = inset + CGFloat(ExposureDial.normalizedPosition(for: ev)) * usable
-                let indicatorColor = abs(ev) > 0.001 ? RetroTheme.amber : RetroTheme.leicaRed
+                let indicatorColor = abs(ev) > 0.001 ? palette.amber : palette.leicaRed
                 ZStack(alignment: .topLeading) {
                     // 1/3 스톱 눈금 13개
                     ForEach(0..<ExposureDial.stops.count, id: \.self) { index in
@@ -1047,7 +1372,7 @@ struct EVRulerView: View {
                         let isMajor = abs(stop - stop.rounded()) < 0.01
                         let isCenter = abs(stop) < 0.01
                         Rectangle()
-                            .fill(isCenter ? RetroTheme.leicaRed.opacity(0.95) : (isMajor ? Color.white.opacity(0.75) : Color.white.opacity(0.35)))
+                            .fill(isCenter ? palette.leicaRed.opacity(0.95) : (isMajor ? Color.white.opacity(0.75) : Color.white.opacity(0.35)))
                             .frame(width: isMajor ? 1.4 : 1.0, height: isMajor ? 13 : 8)
                             .position(x: px, y: isCenter ? 8.5 : 7.5)
                     }
@@ -1095,35 +1420,100 @@ struct EVRulerView: View {
     }
 }
 
-/// 모드/필름 프리셋 휠 (STD/VIV/CHR/MONO | CCD '04/GLOW/COOL)
+/// 모드/필름 프리셋 휠 (LEICA · CCD · CANON · NIKON · FUJIFILM · KODAK · 개성 카메라)
 struct PresetWheelView: View {
+    @Environment(\.retroPalette) private var palette
     @Binding var settings: RetroSettings
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 7) {
-                if settings.bodyMode == .leica {
+                switch settings.bodyMode {
+                case .leica:
                     ForEach(LeicaPreset.allCases) { preset in
                         DialChipButton(
                             title: preset.rawValue,
                             caption: preset.shortKorean,
                             selected: settings.leicaPreset == preset,
-                            accent: RetroTheme.leicaRed
+                            accent: palette.leicaRed
                         ) {
                             settings.leicaPreset = preset
                         }
                     }
-                } else {
+                case .ccd:
                     ForEach(CCDPreset.allCases) { preset in
                         DialChipButton(
                             title: preset.wheelTitle,
                             caption: preset.shortKorean,
                             selected: settings.ccdPreset == preset,
-                            accent: RetroTheme.amber
+                            accent: palette.amber
                         ) {
                             settings.ccdPreset = preset
                         }
                     }
+                case .canon:
+                    ForEach(CanonPreset.allCases) { preset in
+                        DialChipButton(
+                            title: preset.displayTitle,
+                            caption: preset.shortKorean,
+                            selected: settings.canonPreset == preset,
+                            accent: palette.amber
+                        ) {
+                            settings.canonPreset = preset
+                        }
+                    }
+                case .nikon:
+                    ForEach(NikonPreset.allCases) { preset in
+                        DialChipButton(
+                            title: preset.displayTitle,
+                            caption: preset.shortKorean,
+                            selected: settings.nikonPreset == preset,
+                            accent: palette.amber
+                        ) {
+                            settings.nikonPreset = preset
+                        }
+                    }
+                case .fuji:
+                    ForEach(FujiPreset.allCases) { preset in
+                        DialChipButton(
+                            title: preset.displayTitle,
+                            caption: preset.shortKorean,
+                            selected: settings.fujiPreset == preset,
+                            accent: palette.amber
+                        ) {
+                            settings.fujiPreset = preset
+                        }
+                    }
+                case .kodak:
+                    ForEach(KodakPreset.allCases) { preset in
+                        DialChipButton(
+                            title: preset.displayTitle,
+                            caption: preset.shortKorean,
+                            selected: true,
+                            accent: palette.amber
+                        ) {}
+                    }
+                case .hasselblad:
+                    DialChipButton(
+                        title: HasselbladPreset.mediumFormat.displayTitle,
+                        caption: HasselbladPreset.mediumFormat.shortKorean,
+                        selected: true,
+                        accent: palette.amber
+                    ) {}
+                case .contax:
+                    DialChipButton(
+                        title: ContaxPreset.tStar.displayTitle,
+                        caption: ContaxPreset.tStar.shortKorean,
+                        selected: true,
+                        accent: palette.amber
+                    ) {}
+                case .polaroid:
+                    DialChipButton(
+                        title: PolaroidPreset.sx70.displayTitle,
+                        caption: PolaroidPreset.sx70.shortKorean,
+                        selected: true,
+                        accent: palette.amber
+                    ) {}
                 }
             }
             .padding(.horizontal, 2)
@@ -1133,6 +1523,7 @@ struct PresetWheelView: View {
 }
 
 struct DialChipButton: View {
+    @Environment(\.retroPalette) private var palette
     let title: String
     let caption: String
     let selected: Bool
@@ -1144,11 +1535,11 @@ struct DialChipButton: View {
             VStack(spacing: 1) {
                 Text(title)
                     .font(.system(size: 11, weight: .heavy, design: .monospaced))
-                    .foregroundColor(selected ? RetroTheme.paperWhite : Color(hex: 0x1B1C1E))
+                    .foregroundColor(selected ? palette.paperWhite : Color(hex: 0x1B1C1E))
                     .lineLimit(1)
                 Text(caption)
                     .font(.system(size: 8, weight: .semibold))
-                    .foregroundColor(selected ? RetroTheme.paperWhite.opacity(0.88) : Color(hex: 0x3B3D40))
+                    .foregroundColor(selected ? palette.paperWhite.opacity(0.88) : Color(hex: 0x3B3D40))
                     .lineLimit(1)
             }
             .padding(.horizontal, 11)
@@ -1184,25 +1575,29 @@ struct DialChipButton: View {
 }
 
 struct ShutterRowView: View {
+    @Environment(\.retroPalette) private var palette
     @ObservedObject var camera: CameraManager
     @Binding var showGallery: Bool
+    @Binding var showFilmRoll: Bool
     let isLandscape: Bool
 
     var body: some View {
         HStack(spacing: isLandscape ? 8 : 16) {
             Button {
-                showGallery = true
+                showFilmRoll = true
             } label: {
                 ThumbnailView(image: camera.lastPhoto)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("최근 사진 / 갤러리")
+            .accessibilityLabel("필름 롤 / 밀착 인화지")
 
             Spacer(minLength: 0)
 
             ShutterButton(
                 isCountingDown: camera.countdownRemaining != nil,
-                isBusy: camera.isProcessing
+                isBusy: camera.isProcessing || camera.isProcessingVideo,
+                isVideoMode: camera.settings.captureMode == .video,
+                isRecording: camera.isRecording
             ) {
                 camera.shutterTapped()
             }
@@ -1213,7 +1608,7 @@ struct ShutterRowView: View {
                 RoundDeckButton(
                     systemName: "photo.on.rectangle",
                     caption: "GALLERY",
-                    accent: RetroTheme.amber,
+                    accent: palette.amber,
                     compact: isLandscape
                 ) {
                     showGallery = true
@@ -1221,7 +1616,7 @@ struct ShutterRowView: View {
                 RoundDeckButton(
                     systemName: "arrow.triangle.2.circlepath.camera",
                     caption: camera.settings.cameraPosition == .back ? "FRONT" : "BACK",
-                    accent: RetroTheme.leicaRed,
+                    accent: palette.leicaRed,
                     compact: isLandscape
                 ) {
                     camera.toggleCamera()
@@ -1232,6 +1627,7 @@ struct ShutterRowView: View {
 }
 
 struct ThumbnailView: View {
+    @Environment(\.retroPalette) private var palette
     let image: UIImage?
 
     var body: some View {
@@ -1246,7 +1642,7 @@ struct ThumbnailView: View {
             } else {
                 Image(systemName: "photo")
                     .font(.system(size: 16, weight: .medium))
-                    .foregroundColor(RetroTheme.textDim)
+                    .foregroundColor(palette.textDim)
             }
         }
         .frame(width: 46, height: 46)
@@ -1255,10 +1651,13 @@ struct ThumbnailView: View {
     }
 }
 
-/// 대형 메탈 셔터 버튼: 실버/블랙 2중 링 + 레드닷 포인트
+/// 대형 메탈 셔터 버튼: 실버/블랙 2중 링 + 브랜드 포인트 링 (영상 모드에서는 REC 버튼으로 전환)
 struct ShutterButton: View {
+    @Environment(\.retroPalette) private var palette
     let isCountingDown: Bool
     let isBusy: Bool
+    var isVideoMode: Bool = false
+    var isRecording: Bool = false
     let action: () -> Void
     @State private var pressed = false
 
@@ -1274,6 +1673,13 @@ struct ShutterButton: View {
                         )
                     )
                     .frame(width: 78, height: 78)
+
+                // 캐논 시그니처 레드 링 포인트
+                if palette.theme.usesRedRingAccent {
+                    Circle()
+                        .stroke(palette.amber, lineWidth: 3)
+                        .frame(width: 74, height: 74)
+                }
 
                 Circle()
                     .fill(
@@ -1297,19 +1703,38 @@ struct ShutterButton: View {
                     .overlay(Circle().stroke(Color.white.opacity(0.55), lineWidth: 1).padding(2))
                     .shadow(color: .black.opacity(0.6), radius: 3, x: 0, y: 2)
 
-                Circle()
-                    .stroke(isCountingDown ? RetroTheme.amber : RetroTheme.leicaRed.opacity(0.9), lineWidth: 2.5)
-                    .frame(width: 30, height: 30)
+                if isVideoMode {
+                    if isRecording {
+                        Circle()
+                            .stroke(Color(hex: 0xFF3B30), lineWidth: 2.5)
+                            .frame(width: 34, height: 34)
+                        RoundedRectangle(cornerRadius: 5)
+                            .fill(Color(hex: 0xFF3B30))
+                            .frame(width: 22, height: 22)
+                            .shadow(color: Color(hex: 0xFF3B30).opacity(0.8), radius: 3)
+                    } else {
+                        Circle()
+                            .stroke(Color(hex: 0xFF3B30).opacity(0.9), lineWidth: 2.5)
+                            .frame(width: 34, height: 34)
+                        Circle()
+                            .fill(Color(hex: 0xFF3B30))
+                            .frame(width: 22, height: 22)
+                    }
+                } else {
+                    Circle()
+                        .stroke(isCountingDown ? palette.amber : palette.leicaRed.opacity(0.9), lineWidth: 2.5)
+                        .frame(width: 30, height: 30)
 
-                Circle()
-                    .fill(RetroTheme.leicaRed)
-                    .frame(width: 8, height: 8)
-                    .offset(x: 24, y: -24)
-                    .shadow(color: RetroTheme.leicaRed.opacity(0.8), radius: 2)
+                    Circle()
+                        .fill(palette.leicaRed)
+                        .frame(width: 8, height: 8)
+                        .offset(x: 24, y: -24)
+                        .shadow(color: palette.leicaRed.opacity(0.8), radius: 2)
+                }
 
                 if isBusy {
                     ProgressView()
-                        .tint(RetroTheme.bodyBlack)
+                        .tint(palette.bodyBlack)
                         .scaleEffect(0.7)
                 }
             }
@@ -1326,11 +1751,16 @@ struct ShutterButton: View {
                     withAnimation(.easeOut(duration: 0.12)) { pressed = false }
                 }
         )
-        .accessibilityLabel(isCountingDown ? "타이머 취소" : "셔터")
+        .accessibilityLabel(
+            isVideoMode
+                ? (isRecording ? "녹화 정지" : "녹화 시작")
+                : (isCountingDown ? "타이머 취소" : "셔터")
+        )
     }
 }
 
 struct RoundDeckButton: View {
+    @Environment(\.retroPalette) private var palette
     let systemName: String
     let caption: String
     let accent: Color
@@ -1356,12 +1786,12 @@ struct RoundDeckButton: View {
                         .frame(width: size, height: size)
                     Image(systemName: systemName)
                         .font(.system(size: compact ? 12 : 14, weight: .semibold))
-                        .foregroundColor(RetroTheme.paperWhite)
+                        .foregroundColor(palette.paperWhite)
                 }
                 Text(caption)
                     .font(.system(size: 7, weight: .bold, design: .monospaced))
                     .tracking(0.5)
-                    .foregroundColor(RetroTheme.textDim)
+                    .foregroundColor(palette.textDim)
                     .lineLimit(1)
             }
         }
@@ -1372,6 +1802,7 @@ struct RoundDeckButton: View {
 // MARK: - Q Quick Menu (2 x 4 grid tiles)
 
 struct QuickMenuGridView: View {
+    @Environment(\.retroPalette) private var palette
     @ObservedObject var camera: CameraManager
     let onClose: () -> Void
 
@@ -1384,14 +1815,14 @@ struct QuickMenuGridView: View {
                 Text("Q · QUICK MENU")
                     .font(.system(size: 9, weight: .bold, design: .monospaced))
                     .tracking(1.2)
-                    .foregroundColor(RetroTheme.amber)
+                    .foregroundColor(palette.amber)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
                 Spacer()
                 Button(action: onClose) {
                     Image(systemName: "xmark")
                         .font(.system(size: 10, weight: .bold))
-                        .foregroundColor(RetroTheme.lcdBright)
+                        .foregroundColor(palette.lcdBright)
                         .padding(4)
                 }
                 .buttonStyle(.plain)
@@ -1442,7 +1873,7 @@ struct QuickMenuGridView: View {
                     camera.settings.apertureBlur = camera.settings.apertureBlur.next
                 }
                 QuickTile(
-                    title: settings.bodyMode == .leica ? "워터마크" : "날짜스탬프",
+                    title: Self.overlayStampTitle(settings.bodyMode),
                     value: settings.overlayStampEnabled ? "ON" : "OFF",
                     systemName: "captions.bubble",
                     isActive: settings.overlayStampEnabled
@@ -1474,7 +1905,7 @@ struct QuickMenuGridView: View {
                         : "—",
                     systemName: "viewfinder",
                     isActive: settings.bodyMode == .leica && settings.leicaFrameLinesEnabled,
-                    isDimmed: settings.bodyMode == .ccd
+                    isDimmed: settings.bodyMode != .leica
                 ) {
                     guard camera.settings.bodyMode == .leica else { return }
                     if !camera.settings.leicaFrameLinesEnabled {
@@ -1536,7 +1967,7 @@ struct QuickMenuGridView: View {
         )
         .overlay(
             RoundedRectangle(cornerRadius: 12)
-                .stroke(RetroTheme.amber.opacity(0.5), lineWidth: 1)
+                .stroke(palette.amber.opacity(0.5), lineWidth: 1)
         )
     }
 
@@ -1545,9 +1976,19 @@ struct QuickMenuGridView: View {
         let normalized = min(1.0, max(0.0, current))
         return steps.first(where: { $0 > normalized + 0.001 }) ?? 0.0
     }
+
+    private static func overlayStampTitle(_ mode: BodyMode) -> String {
+        switch mode {
+        case .leica: return "워터마크"
+        case .ccd: return "날짜스탬프"
+        case .polaroid: return "인화프레임"
+        default: return "브랜드 프레임"
+        }
+    }
 }
 
 struct QuickTile: View {
+    @Environment(\.retroPalette) private var palette
     let title: String
     let value: String
     let systemName: String
@@ -1566,11 +2007,11 @@ struct QuickTile: View {
                         .lineLimit(1)
                         .minimumScaleFactor(0.65)
                 }
-                .foregroundColor(isActive ? RetroTheme.amber : RetroTheme.textDim)
+                .foregroundColor(isActive ? palette.amber : palette.textDim)
                 Spacer(minLength: 0)
                 Text(value)
                     .font(.system(size: 13, weight: .bold, design: .monospaced))
-                    .foregroundColor(isDimmed ? RetroTheme.textDim.opacity(0.55) : RetroTheme.lcdBright)
+                    .foregroundColor(isDimmed ? palette.textDim.opacity(0.55) : palette.lcdBright)
                     .lineLimit(1)
                     .minimumScaleFactor(0.5)
             }
@@ -1582,7 +2023,7 @@ struct QuickTile: View {
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 6)
-                    .stroke(isActive && !isDimmed ? RetroTheme.amber.opacity(0.75) : Color(hex: 0x33353A), lineWidth: 1)
+                    .stroke(isActive && !isDimmed ? palette.amber.opacity(0.75) : Color(hex: 0x33353A), lineWidth: 1)
             )
             .opacity(isDimmed ? 0.55 : 1.0)
         }
@@ -1595,6 +2036,7 @@ struct QuickTile: View {
 /// 실제 물리 가변 조리개 선택 바. 지원 렌즈에서는 iOS 27 런타임 브리지로 물리 조리개를 움직이고,
 /// 미지원 렌즈/기기에서는 같은 F값의 소프트웨어 보케(SIM)로 자동 폴백한다.
 struct PhysicalApertureSelectorView: View {
+    @Environment(\.retroPalette) private var palette
     @Binding var aperture: PhysicalAperture
     let isPhysicalSupported: Bool
 
@@ -1603,25 +2045,25 @@ struct PhysicalApertureSelectorView: View {
             Text("PHYS")
                 .font(.system(size: 7.5, weight: .black, design: .monospaced))
                 .tracking(0.4)
-                .foregroundColor(aperture == .auto ? RetroTheme.textDim : (isPhysicalSupported ? RetroTheme.amber : RetroTheme.leicaRed))
+                .foregroundColor(aperture == .auto ? palette.textDim : (isPhysicalSupported ? palette.amber : palette.leicaRed))
             ForEach(PhysicalAperture.allCases) { item in
                 Button {
                     aperture = item
                 } label: {
                     Text(item.shortTitle)
                         .font(.system(size: 8.5, weight: .heavy, design: .monospaced))
-                        .foregroundColor(aperture == item ? RetroTheme.bodyBlack : RetroTheme.lcdBright)
+                        .foregroundColor(aperture == item ? palette.bodyBlack : palette.lcdBright)
                         .lineLimit(1)
                         .minimumScaleFactor(0.65)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 4)
                         .background(
                             RoundedRectangle(cornerRadius: 4)
-                                .fill(aperture == item ? RetroTheme.amber : Color(hex: 0x1B1C1F))
+                                .fill(aperture == item ? palette.amber : Color(hex: 0x1B1C1F))
                         )
                         .overlay(
                             RoundedRectangle(cornerRadius: 4)
-                                .stroke(RetroTheme.amber.opacity(aperture == item ? 0.0 : 0.4), lineWidth: 0.8)
+                                .stroke(palette.amber.opacity(aperture == item ? 0.0 : 0.4), lineWidth: 0.8)
                         )
                 }
                 .buttonStyle(.plain)
@@ -1641,6 +2083,7 @@ struct PhysicalApertureSelectorView: View {
 // MARK: - Hardware Exposure Strip (Manual M · Shutter · ISO · Resolution · Histogram)
 
 struct HardwareExposureStripView: View {
+    @Environment(\.retroPalette) private var palette
     @ObservedObject var camera: CameraManager
 
     var body: some View {
@@ -1654,16 +2097,16 @@ struct HardwareExposureStripView: View {
                 } label: {
                     Text(settings.exposureMode.lcdText)
                         .font(.system(size: 9, weight: .black, design: .monospaced))
-                        .foregroundColor(settings.exposureMode == .manual ? RetroTheme.bodyBlack : RetroTheme.lcdBright)
+                        .foregroundColor(settings.exposureMode == .manual ? palette.bodyBlack : palette.lcdBright)
                         .padding(.horizontal, 7)
                         .padding(.vertical, 5)
                         .background(
                             RoundedRectangle(cornerRadius: 4)
-                                .fill(settings.exposureMode == .manual ? RetroTheme.amber : Color(hex: 0x1B1C1F))
+                                .fill(settings.exposureMode == .manual ? palette.amber : Color(hex: 0x1B1C1F))
                         )
                         .overlay(
                             RoundedRectangle(cornerRadius: 4)
-                                .stroke(RetroTheme.amber.opacity(settings.exposureMode == .manual ? 0.0 : 0.45), lineWidth: 0.8)
+                                .stroke(palette.amber.opacity(settings.exposureMode == .manual ? 0.0 : 0.45), lineWidth: 0.8)
                         )
                 }
                 .buttonStyle(.plain)
@@ -1673,7 +2116,7 @@ struct HardwareExposureStripView: View {
                     StepperChip(
                         title: "SHUTTER",
                         value: ManualExposure.shutterLabel(settings.manualShutterSeconds),
-                        accent: RetroTheme.amber,
+                        accent: palette.amber,
                         onDecrement: {
                             camera.settings.manualShutterSeconds = ManualExposure.steppedShutter(camera.settings.manualShutterSeconds, by: -1)
                         },
@@ -1684,7 +2127,7 @@ struct HardwareExposureStripView: View {
                     StepperChip(
                         title: "ISO",
                         value: "\(Int(settings.manualISO))",
-                        accent: RetroTheme.amber,
+                        accent: palette.amber,
                         onDecrement: {
                             camera.settings.manualISO = ManualExposure.steppedISO(camera.settings.manualISO, by: -1)
                         },
@@ -1698,7 +2141,7 @@ struct HardwareExposureStripView: View {
                     } label: {
                         Text("LIVE \(ManualExposure.shutterLabel(camera.liveExposure?.shutterSeconds ?? 1.0 / 125.0)) · \(ManualExposure.isoLabel(camera.liveExposure?.iso ?? 200))")
                             .font(.system(size: 8.5, weight: .bold, design: .monospaced))
-                            .foregroundColor(RetroTheme.textDim)
+                            .foregroundColor(palette.textDim)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 5)
                             .background(RoundedRectangle(cornerRadius: 4).fill(Color(hex: 0x1B1C1F)))
@@ -1715,10 +2158,10 @@ struct HardwareExposureStripView: View {
                     VStack(spacing: 0) {
                         Text("RES")
                             .font(.system(size: 6.5, weight: .bold, design: .monospaced))
-                            .foregroundColor(RetroTheme.textDim)
+                            .foregroundColor(palette.textDim)
                         Text(settings.photoResolution.shortTitle)
                             .font(.system(size: 9, weight: .heavy, design: .monospaced))
-                            .foregroundColor(settings.photoResolution == .mp12 ? RetroTheme.lcdBright : RetroTheme.amber)
+                            .foregroundColor(settings.photoResolution == .mp12 ? palette.lcdBright : palette.amber)
                     }
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2.5)
@@ -1738,16 +2181,16 @@ struct HardwareExposureStripView: View {
                         Text("HIST")
                             .font(.system(size: 8.5, weight: .heavy, design: .monospaced))
                     }
-                    .foregroundColor(settings.histogramEnabled ? RetroTheme.bodyBlack : RetroTheme.lcdBright)
+                    .foregroundColor(settings.histogramEnabled ? palette.bodyBlack : palette.lcdBright)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 5)
                     .background(
                         RoundedRectangle(cornerRadius: 4)
-                            .fill(settings.histogramEnabled ? RetroTheme.amber : Color(hex: 0x1B1C1F))
+                            .fill(settings.histogramEnabled ? palette.amber : Color(hex: 0x1B1C1F))
                     )
                     .overlay(
                         RoundedRectangle(cornerRadius: 4)
-                            .stroke(RetroTheme.amber.opacity(settings.histogramEnabled ? 0.0 : 0.45), lineWidth: 0.8)
+                            .stroke(palette.amber.opacity(settings.histogramEnabled ? 0.0 : 0.45), lineWidth: 0.8)
                     )
                 }
                 .buttonStyle(.plain)
@@ -1760,6 +2203,7 @@ struct HardwareExposureStripView: View {
 }
 
 struct StepperChip: View {
+    @Environment(\.retroPalette) private var palette
     let title: String
     let value: String
     let accent: Color
@@ -1771,7 +2215,7 @@ struct StepperChip: View {
             Button(action: onDecrement) {
                 Text("−")
                     .font(.system(size: 11, weight: .black, design: .monospaced))
-                    .foregroundColor(RetroTheme.lcdBright)
+                    .foregroundColor(palette.lcdBright)
                     .frame(width: 18, height: 22)
                     .background(RoundedRectangle(cornerRadius: 3).fill(Color(hex: 0x24262A)))
             }
@@ -1779,7 +2223,7 @@ struct StepperChip: View {
             VStack(spacing: 0) {
                 Text(title)
                     .font(.system(size: 6.5, weight: .bold, design: .monospaced))
-                    .foregroundColor(RetroTheme.textDim)
+                    .foregroundColor(palette.textDim)
                 Text(value)
                     .font(.system(size: 9, weight: .heavy, design: .monospaced))
                     .foregroundColor(accent)
@@ -1790,7 +2234,7 @@ struct StepperChip: View {
             Button(action: onIncrement) {
                 Text("+")
                     .font(.system(size: 11, weight: .black, design: .monospaced))
-                    .foregroundColor(RetroTheme.lcdBright)
+                    .foregroundColor(palette.lcdBright)
                     .frame(width: 18, height: 22)
                     .background(RoundedRectangle(cornerRadius: 3).fill(Color(hex: 0x24262A)))
             }
@@ -1806,6 +2250,7 @@ struct StepperChip: View {
 // MARK: - Viewfinder Zoom Selector (0.5x · 1x · 2x · 4x · 8x)
 
 struct ZoomSelectorView: View {
+    @Environment(\.retroPalette) private var palette
     @Binding var selected: OpticalZoomLevel
     let available: [OpticalZoomLevel]
 
@@ -1827,17 +2272,17 @@ struct ZoomSelectorView: View {
                     }
                     .foregroundColor(
                         selected == level
-                            ? RetroTheme.bodyBlack
-                            : (isAvailable ? RetroTheme.lcdBright : RetroTheme.textDim.opacity(0.45))
+                            ? palette.bodyBlack
+                            : (isAvailable ? palette.lcdBright : palette.textDim.opacity(0.45))
                     )
                     .frame(width: 42, height: 28)
                     .background(
                         RoundedRectangle(cornerRadius: 14)
-                            .fill(selected == level ? RetroTheme.amber : Color.black.opacity(0.55))
+                            .fill(selected == level ? palette.amber : Color.black.opacity(0.55))
                     )
                     .overlay(
                         RoundedRectangle(cornerRadius: 14)
-                            .stroke(RetroTheme.amber.opacity(selected == level ? 0.0 : 0.4), lineWidth: 0.8)
+                            .stroke(palette.amber.opacity(selected == level ? 0.0 : 0.4), lineWidth: 0.8)
                     )
                 }
                 .buttonStyle(.plain)
@@ -1853,6 +2298,7 @@ struct ZoomSelectorView: View {
 // MARK: - Mini Exposure Histogram (32-bin luminance)
 
 struct HistogramMiniView: View {
+    @Environment(\.retroPalette) private var palette
     let histogram: LuminanceHistogram?
 
     var body: some View {
@@ -1867,7 +2313,7 @@ struct HistogramMiniView: View {
                     ForEach(0..<heights.count, id: \.self) { index in
                         let value = CGFloat(min(1.0, max(0.0, heights[index])))
                         Rectangle()
-                            .fill(RetroTheme.amber.opacity(0.88))
+                            .fill(palette.amber.opacity(0.88))
                             .frame(width: barWidth, height: max(1, value * (geo.size.height - 4)))
                     }
                 }
@@ -1877,7 +2323,7 @@ struct HistogramMiniView: View {
             }
         }
         .frame(width: 92, height: 32)
-        .overlay(RoundedRectangle(cornerRadius: 4).stroke(RetroTheme.amber.opacity(0.35), lineWidth: 0.7))
+        .overlay(RoundedRectangle(cornerRadius: 4).stroke(palette.amber.opacity(0.35), lineWidth: 0.7))
     }
 }
 
@@ -1885,6 +2331,7 @@ struct HistogramMiniView: View {
 
 /// OFF / F1.4 / F2.0 / F2.8 / F4.0 / F8.0 — 원터치 아웃포커싱 F값 선택 바
 struct ApertureSelectorView: View {
+    @Environment(\.retroPalette) private var palette
     @Binding var aperture: ApertureBlur
 
     var body: some View {
@@ -1892,28 +2339,28 @@ struct ApertureSelectorView: View {
             Text("SIM")
                 .font(.system(size: 7.5, weight: .black, design: .monospaced))
                 .tracking(0.4)
-                .foregroundColor(aperture == .off ? RetroTheme.textDim : RetroTheme.amber)
+                .foregroundColor(aperture == .off ? palette.textDim : palette.amber)
             Image(systemName: "camera.aperture")
                 .font(.system(size: 9, weight: .bold))
-                .foregroundColor(aperture == .off ? RetroTheme.textDim : RetroTheme.amber)
+                .foregroundColor(aperture == .off ? palette.textDim : palette.amber)
             ForEach(ApertureBlur.allCases) { item in
                 Button {
                     aperture = item
                 } label: {
                     Text(item.shortTitle)
                         .font(.system(size: 8.5, weight: .heavy, design: .monospaced))
-                        .foregroundColor(aperture == item ? RetroTheme.bodyBlack : RetroTheme.lcdBright)
+                        .foregroundColor(aperture == item ? palette.bodyBlack : palette.lcdBright)
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 4)
                         .background(
                             RoundedRectangle(cornerRadius: 4)
-                                .fill(aperture == item ? RetroTheme.amber : Color(hex: 0x1B1C1F))
+                                .fill(aperture == item ? palette.amber : Color(hex: 0x1B1C1F))
                         )
                         .overlay(
                             RoundedRectangle(cornerRadius: 4)
-                                .stroke(RetroTheme.amber.opacity(aperture == item ? 0.0 : 0.4), lineWidth: 0.8)
+                                .stroke(palette.amber.opacity(aperture == item ? 0.0 : 0.4), lineWidth: 0.8)
                         )
                 }
                 .buttonStyle(.plain)
@@ -1933,6 +2380,7 @@ struct ApertureSelectorView: View {
 // MARK: - Beginner Pro Guide Overlay UI (GUIDE)
 
 struct ProGuideSceneChipsView: View {
+    @Environment(\.retroPalette) private var palette
     @Binding var selected: ProGuideScene
 
     var body: some View {
@@ -1948,17 +2396,17 @@ struct ProGuideSceneChipsView: View {
                             .font(.system(size: 9, weight: .heavy, design: .monospaced))
                             .lineLimit(1)
                     }
-                    .foregroundColor(selected == scene ? RetroTheme.bodyBlack : RetroTheme.lcdBright)
+                    .foregroundColor(selected == scene ? palette.bodyBlack : palette.lcdBright)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 4)
                     .frame(maxWidth: .infinity)
                     .background(
                         RoundedRectangle(cornerRadius: 4)
-                            .fill(selected == scene ? RetroTheme.amber : Color.black.opacity(0.58))
+                            .fill(selected == scene ? palette.amber : Color.black.opacity(0.58))
                     )
                     .overlay(
                         RoundedRectangle(cornerRadius: 4)
-                            .stroke(RetroTheme.amber.opacity(selected == scene ? 0.0 : 0.45), lineWidth: 0.8)
+                            .stroke(palette.amber.opacity(selected == scene ? 0.0 : 0.45), lineWidth: 0.8)
                     )
                 }
                 .buttonStyle(.plain)
@@ -1969,6 +2417,7 @@ struct ProGuideSceneChipsView: View {
 }
 
 struct ProGuideCoachBanner: View {
+    @Environment(\.retroPalette) private var palette
     @ObservedObject var camera: CameraManager
     let scene: ProGuideScene
     var isLandscape: Bool = false
@@ -1982,22 +2431,22 @@ struct ProGuideCoachBanner: View {
             HStack(spacing: 4) {
                 Image(systemName: "sparkles")
                     .font(.system(size: 8, weight: .bold))
-                    .foregroundColor(RetroTheme.amber)
+                    .foregroundColor(palette.amber)
                 Text(scene.coachLine)
                     .font(.system(size: 9, weight: .heavy, design: .monospaced))
-                    .foregroundColor(RetroTheme.lcdBright)
+                    .foregroundColor(palette.lcdBright)
                     .lineLimit(1)
                     .minimumScaleFactor(0.65)
             }
             Text(scene.tipText)
                 .font(.system(size: 9.5, weight: .semibold))
-                .foregroundColor(RetroTheme.lcdBright.opacity(0.92))
+                .foregroundColor(palette.lcdBright.opacity(0.92))
                 .lineLimit(isLandscape ? 1 : 2)
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 6) {
                 Text(scene.apertureExplanation)
                     .font(.system(size: 8.5, weight: .medium))
-                    .foregroundColor(RetroTheme.textDim)
+                    .foregroundColor(palette.textDim)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
                 Spacer(minLength: 2)
@@ -2016,12 +2465,12 @@ struct ProGuideCoachBanner: View {
                             .font(.system(size: 9, weight: .heavy, design: .monospaced))
                             .lineLimit(1)
                     }
-                    .foregroundColor(isApplied ? RetroTheme.paperWhite : RetroTheme.bodyBlack)
+                    .foregroundColor(isApplied ? palette.paperWhite : palette.bodyBlack)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 5)
                     .background(
                         RoundedRectangle(cornerRadius: 4)
-                            .fill(isApplied ? Color(hex: 0x2E5B34) : RetroTheme.amber)
+                            .fill(isApplied ? Color(hex: 0x2E5B34) : palette.amber)
                     )
                 }
                 .buttonStyle(.plain)
@@ -2030,12 +2479,13 @@ struct ProGuideCoachBanner: View {
         }
         .padding(7)
         .background(RoundedRectangle(cornerRadius: 6).fill(Color.black.opacity(0.62)))
-        .overlay(RoundedRectangle(cornerRadius: 6).stroke(RetroTheme.amber.opacity(0.65), lineWidth: 1))
+        .overlay(RoundedRectangle(cornerRadius: 6).stroke(palette.amber.opacity(0.65), lineWidth: 1))
     }
 }
 
 /// 장면별 구도 가이드 선 (Canvas)
 struct ProGuideCompositionOverlay: View {
+    @Environment(\.retroPalette) private var palette
     let scene: ProGuideScene
 
     var body: some View {
@@ -2165,26 +2615,27 @@ struct ProGuideCompositionOverlay: View {
 // MARK: - Beginner Cheat Sheet (? 1-page sheet)
 
 struct ProGuideCheatSheetView: View {
+    @Environment(\.retroPalette) private var palette
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         ZStack {
-            RetroTheme.bodyBlack.ignoresSafeArea()
+            palette.bodyBlack.ignoresSafeArea()
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     HStack(spacing: 8) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("PRO CHEAT SHEET")
                                 .font(.system(size: 14, weight: .black, design: .monospaced))
-                                .foregroundColor(RetroTheme.lcdBright)
+                                .foregroundColor(palette.lcdBright)
                             Text("초보자용 1페이지 촬영 가이드")
                                 .font(.system(size: 11, weight: .semibold))
-                                .foregroundColor(RetroTheme.amber)
+                                .foregroundColor(palette.amber)
                         }
                         Spacer()
                         Button("닫기") { dismiss() }
                             .font(.system(size: 12, weight: .bold, design: .monospaced))
-                            .foregroundColor(RetroTheme.amber)
+                            .foregroundColor(palette.amber)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 6)
                             .background(RoundedRectangle(cornerRadius: 5).fill(Color(hex: 0x1B1C1F)))
@@ -2192,11 +2643,11 @@ struct ProGuideCheatSheetView: View {
 
                     Text(ProGuideCheatSheet.introNote)
                         .font(.system(size: 11.5, weight: .medium))
-                        .foregroundColor(RetroTheme.lcdBright.opacity(0.9))
+                        .foregroundColor(palette.lcdBright.opacity(0.9))
                         .padding(10)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(RoundedRectangle(cornerRadius: 6).fill(Color(hex: 0x16181A)))
-                        .overlay(RoundedRectangle(cornerRadius: 6).stroke(RetroTheme.amber.opacity(0.45), lineWidth: 1))
+                        .overlay(RoundedRectangle(cornerRadius: 6).stroke(palette.amber.opacity(0.45), lineWidth: 1))
 
                     ForEach(ProCheatSheetCategory.allCases) { category in
                         VStack(alignment: .leading, spacing: 6) {
@@ -2206,21 +2657,21 @@ struct ProGuideCheatSheetView: View {
                                 Text(category.title)
                                     .font(.system(size: 11, weight: .heavy, design: .monospaced))
                             }
-                            .foregroundColor(RetroTheme.amber)
+                            .foregroundColor(palette.amber)
 
                             ForEach(ProGuideCheatSheet.items(for: category)) { item in
                                 HStack(alignment: .top, spacing: 8) {
                                     Text(item.value)
                                         .font(.system(size: 11, weight: .black, design: .monospaced))
-                                        .foregroundColor(RetroTheme.lcdBright)
+                                        .foregroundColor(palette.lcdBright)
                                         .frame(width: 62, alignment: .leading)
                                     VStack(alignment: .leading, spacing: 1) {
                                         Text(item.title)
                                             .font(.system(size: 11, weight: .bold))
-                                            .foregroundColor(RetroTheme.paperWhite)
+                                            .foregroundColor(palette.paperWhite)
                                         Text(item.explanation)
                                             .font(.system(size: 10.5, weight: .medium))
-                                            .foregroundColor(RetroTheme.textDim)
+                                            .foregroundColor(palette.textDim)
                                             .fixedSize(horizontal: false, vertical: true)
                                     }
                                 }

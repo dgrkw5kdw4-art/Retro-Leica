@@ -6,6 +6,13 @@ import Foundation
 public enum BodyMode: String, CaseIterable, Identifiable, Codable {
     case leica
     case ccd
+    case canon
+    case nikon
+    case fuji
+    case kodak
+    case hasselblad
+    case contax
+    case polaroid
 
     public var id: String { rawValue }
 
@@ -14,6 +21,13 @@ public enum BodyMode: String, CaseIterable, Identifiable, Codable {
         switch self {
         case .leica: return "LEICA M"
         case .ccd: return "CCD 2004"
+        case .canon: return "CANON EOS"
+        case .nikon: return "NIKON FM"
+        case .fuji: return "FUJIFILM"
+        case .kodak: return "KODAK"
+        case .hasselblad: return "HASSELBLAD 500C/M"
+        case .contax: return "CONTAX T2"
+        case .polaroid: return "POLAROID SX-70"
         }
     }
 
@@ -21,6 +35,13 @@ public enum BodyMode: String, CaseIterable, Identifiable, Codable {
         switch self {
         case .leica: return "LEICA"
         case .ccd: return "CCD"
+        case .canon: return "CANON"
+        case .nikon: return "NIKON"
+        case .fuji: return "FUJI"
+        case .kodak: return "KODAK"
+        case .hasselblad: return "500C/M"
+        case .contax: return "CONTAX"
+        case .polaroid: return "SX-70"
         }
     }
 
@@ -28,6 +49,13 @@ public enum BodyMode: String, CaseIterable, Identifiable, Codable {
         switch self {
         case .leica: return "RANGEFINDER · BRIGHT FRAME LINES"
         case .ccd: return "DIGITAL COMPACT · 4:3"
+        case .canon: return "PORTRAIT WARM · IXY COMPACT"
+        case .nikon: return "CLASSIC COOL · VIVID SHARP"
+        case .fuji: return "CLASSIC CHROME · X100 EMERALD"
+        case .kodak: return "GOLD 200 · WARM GOLD FILM"
+        case .hasselblad: return "6×6 MEDIUM FORMAT · WAIST-LEVEL"
+        case .contax: return "CARL ZEISS T* · TITANIUM GOLD"
+        case .polaroid: return "INSTANT FILM · WHITE FRAME"
         }
     }
 
@@ -36,6 +64,28 @@ public enum BodyMode: String, CaseIterable, Identifiable, Codable {
         switch self {
         case .leica: return .r3x2
         case .ccd: return .r4x3
+        case .canon: return .r4x3
+        case .nikon: return .r3x2
+        case .fuji: return .r3x2
+        case .kodak: return .r3x2
+        case .hasselblad: return .r1x1
+        case .contax: return .r3x2
+        case .polaroid: return .r1x1
+        }
+    }
+
+    /// 이 바디 모드가 사용하는 브랜드 UI 테마
+    public var brandTheme: CameraBrandTheme {
+        switch self {
+        case .leica: return .leica
+        case .ccd: return .retroCCD
+        case .canon: return .canon
+        case .nikon: return .nikon
+        case .fuji: return .fuji
+        case .kodak: return .kodak
+        case .hasselblad: return .hasselblad
+        case .contax: return .contax
+        case .polaroid: return .polaroid
         }
     }
 }
@@ -102,6 +152,255 @@ public enum CCDPreset: String, CaseIterable, Identifiable, Codable {
         case .cool: return "싸이월드 쿨톤"
         }
     }
+}
+
+// MARK: - Canon / Nikon / Fuji / Kodak / Individual Camera Presets
+
+// Canon: 화사하고 맑은 피부톤(캐논 웜)과 2000년대 캐논 디카 감성(캐논 IXY)
+public enum CanonPreset: String, CaseIterable, Identifiable, Codable {
+    case portrait
+    case ixy
+
+    public var id: String { rawValue }
+
+    public var displayTitle: String {
+        switch self {
+        case .portrait: return "캐논 웜"
+        case .ixy: return "캐논 IXY"
+        }
+    }
+
+    /// 휠/칩용 짧은 영문 이름
+    public var wheelTitle: String {
+        switch self {
+        case .portrait: return "WARM"
+        case .ixy: return "IXY"
+        }
+    }
+
+    public var shortKorean: String {
+        switch self {
+        case .portrait: return "화사한 피부톤"
+        case .ixy: return "2000년대 캐논 디카"
+        }
+    }
+
+    public var filmLook: FilmLook {
+        switch self {
+        case .portrait: return .canonPortrait
+        case .ixy: return .canonIXY
+        }
+    }
+
+    public var next: CanonPreset {
+        let all = CanonPreset.allCases
+        guard let index = all.firstIndex(of: self) else { return .portrait }
+        return all[(index + 1) % all.count]
+    }
+}
+
+// Nikon: 깊고 묵직한 하늘 블루·선명한 그린(니콘 클래식 / 니콘 비비드)
+public enum NikonPreset: String, CaseIterable, Identifiable, Codable {
+    case classic
+    case vivid
+
+    public var id: String { rawValue }
+
+    public var displayTitle: String {
+        switch self {
+        case .classic: return "니콘 클래식"
+        case .vivid: return "니콘 비비드"
+        }
+    }
+
+    public var wheelTitle: String {
+        switch self {
+        case .classic: return "CLASSIC"
+        case .vivid: return "VIVID"
+        }
+    }
+
+    public var shortKorean: String {
+        switch self {
+        case .classic: return "깊은 하늘·묵직한 색"
+        case .vivid: return "선명한 그린·샤프"
+        }
+    }
+
+    public var filmLook: FilmLook {
+        switch self {
+        case .classic: return .nikonClassic
+        case .vivid: return .nikonVivid
+        }
+    }
+
+    public var next: NikonPreset {
+        let all = NikonPreset.allCases
+        guard let index = all.firstIndex(of: self) else { return .classic }
+        return all[(index + 1) % all.count]
+    }
+}
+
+// Fuji: 에메랄드 그린·실버 톤의 클래식 크롬 / 청량한 시안·에메랄드 X100 스냅
+public enum FujiPreset: String, CaseIterable, Identifiable, Codable {
+    case classicChrome
+    case x100
+
+    public var id: String { rawValue }
+
+    public var displayTitle: String {
+        switch self {
+        case .classicChrome: return "클래식 크롬"
+        case .x100: return "후지 X100"
+        }
+    }
+
+    public var wheelTitle: String {
+        switch self {
+        case .classicChrome: return "CHROME"
+        case .x100: return "X100"
+        }
+    }
+
+    public var shortKorean: String {
+        switch self {
+        case .classicChrome: return "에메랄드·실버 톤"
+        case .x100: return "청량한 시안·에메랄드"
+        }
+    }
+
+    public var filmLook: FilmLook {
+        switch self {
+        case .classicChrome: return .fujiClassicChrome
+        case .x100: return .fujiX100
+        }
+    }
+
+    public var next: FujiPreset {
+        let all = FujiPreset.allCases
+        guard let index = all.firstIndex(of: self) else { return .classicChrome }
+        return all[(index + 1) % all.count]
+    }
+}
+
+// Hasselblad 500C/M: 6×6 중형 필름의 묵직한 계조·풍부한 암부·자연스러운 하이라이트
+public enum HasselbladPreset: String, CaseIterable, Identifiable, Codable {
+    case mediumFormat
+
+    public var id: String { rawValue }
+
+    public var displayTitle: String {
+        switch self {
+        case .mediumFormat: return "500C/M"
+        }
+    }
+
+    public var wheelTitle: String {
+        switch self {
+        case .mediumFormat: return "500C/M"
+        }
+    }
+
+    public var shortKorean: String {
+        switch self {
+        case .mediumFormat: return "6×6 중형 필름"
+        }
+    }
+
+    public var filmLook: FilmLook { .hasselblad500 }
+
+    public var next: HasselbladPreset { .mediumFormat }
+}
+
+// Contax T2: 칼자이스 T* 렌즈 감성의 선명한 콘트라스트·맑은 색감·미세한 90s 플래시 글로우
+public enum ContaxPreset: String, CaseIterable, Identifiable, Codable {
+    case tStar
+
+    public var id: String { rawValue }
+
+    public var displayTitle: String {
+        switch self {
+        case .tStar: return "T2 · T*"
+        }
+    }
+
+    public var wheelTitle: String {
+        switch self {
+        case .tStar: return "T*"
+        }
+    }
+
+    public var shortKorean: String {
+        switch self {
+        case .tStar: return "칼자이스 T* · 90s 글로우"
+        }
+    }
+
+    public var filmLook: FilmLook { .contaxT2 }
+
+    public var next: ContaxPreset { .tStar }
+}
+
+// Polaroid SX-70: 따뜻한 빈티지 크림 하이라이트·소프트 콘트라스트·바랜 즉석필름 톤
+public enum PolaroidPreset: String, CaseIterable, Identifiable, Codable {
+    case sx70
+
+    public var id: String { rawValue }
+
+    public var displayTitle: String {
+        switch self {
+        case .sx70: return "SX-70"
+        }
+    }
+
+    public var wheelTitle: String {
+        switch self {
+        case .sx70: return "SX-70"
+        }
+    }
+
+    public var shortKorean: String {
+        switch self {
+        case .sx70: return "빈티지 즉석필름"
+        }
+    }
+
+    public var filmLook: FilmLook { .polaroidSX70 }
+
+    public var next: PolaroidPreset { .sx70 }
+}
+
+// Kodak: 골드 옐로우·따뜻한 필름 감성
+public enum KodakPreset: String, CaseIterable, Identifiable, Codable {
+    case gold200
+
+    public var id: String { rawValue }
+
+    public var displayTitle: String {
+        switch self {
+        case .gold200: return "골드 200"
+        }
+    }
+
+    public var wheelTitle: String {
+        switch self {
+        case .gold200: return "GOLD"
+        }
+    }
+
+    public var shortKorean: String {
+        switch self {
+        case .gold200: return "골드 옐로우 필름"
+        }
+    }
+
+    public var filmLook: FilmLook {
+        switch self {
+        case .gold200: return .kodakGold200
+        }
+    }
+
+    public var next: KodakPreset { .gold200 }
 }
 
 // MARK: - Aspect Ratio & Crop
@@ -1123,6 +1422,20 @@ public enum FakeExposureMeter {
             return settings.focalLength.apertureLCDText
         case .ccd:
             return "F2.8"
+        case .canon:
+            return "F2.8"
+        case .nikon:
+            return "F2.0"
+        case .fuji:
+            return settings.fujiPreset == .x100 ? "F2.0" : "F2.8"
+        case .kodak:
+            return "F2.8"
+        case .hasselblad:
+            return "F2.8"
+        case .contax:
+            return "F2.8"
+        case .polaroid:
+            return "F8.0"
         }
     }
 
@@ -1131,6 +1444,20 @@ public enum FakeExposureMeter {
         case .leica:
             return settings.focalLength == .mm35 && settings.exposureEV >= 1.0 ? "ISO 100" : "ISO 200"
         case .ccd:
+            return "ISO 100"
+        case .canon:
+            return "ISO 100"
+        case .nikon:
+            return "ISO 200"
+        case .fuji:
+            return settings.fujiPreset == .x100 ? "ISO 400" : "ISO 200"
+        case .kodak:
+            return "ISO 200"
+        case .hasselblad:
+            return "ISO 100"
+        case .contax:
+            return "ISO 200"
+        case .polaroid:
             return "ISO 100"
         }
     }
@@ -1527,6 +1854,345 @@ public enum RetroPresets {
             )
         }
     }
+
+    // MARK: - Canon (캐논 웜 / 캐논 IXY)
+
+    public static func canon(
+        _ preset: CanonPreset,
+        grainStrength: Double,
+        vignetteStrength: Double,
+        exposureEV: Double = 0.0
+    ) -> FilterParameters {
+        let ev = ExposureDial.clamped(exposureEV)
+        let grain = min(1.0, max(0.0, grainStrength))
+        let vignette = min(1.0, max(0.0, vignetteStrength))
+        switch preset {
+        case .portrait:
+            // 캐논 웜: 화사하고 맑은 피부톤(미세한 핑크·웜), 부드러운 하이라이트, 살짝 높은 명도
+            return FilterParameters(
+                id: "CANON-portrait",
+                displayName: "캐논 웜",
+                matrix: ColorMatrix3x4(
+                    red: RGBTriple(r: 1.08, g: 0.00, b: 0.00),
+                    green: RGBTriple(r: 0.00, g: 1.04, b: 0.00),
+                    blue: RGBTriple(r: 0.00, g: 0.01, b: 1.00),
+                    offset: RGBTriple(r: 0.014, g: 0.008, b: 0.006)
+                ),
+                saturation: 1.06,
+                contrast: 1.02,
+                brightnessOffset: 0.018,
+                shadowTint: RGBTriple(r: 0.016, g: 0.006, b: 0.012),
+                shadowTintStrength: 0.35,
+                highlightTint: RGBTriple(r: 0.030, g: 0.016, b: 0.004),
+                highlightTintStrength: 0.55,
+                bloomIntensity: 0.20,
+                bloomRadiusPercent: 1.8,
+                halationIntensity: 0.12,
+                vignetteIntensity: vignette * 0.35,
+                grainStrength: grain * 0.30,
+                exposureEV: ev
+            )
+        case .ixy:
+            // 캐논 IXY: 2000년대 캐논 디카의 화사한 핑크·마젠타 하이라이트와 부드러운 글로우
+            return FilterParameters(
+                id: "CANON-ixy",
+                displayName: "캐논 IXY",
+                matrix: ColorMatrix3x4(
+                    red: RGBTriple(r: 1.10, g: -0.02, b: 0.00),
+                    green: RGBTriple(r: -0.01, g: 1.05, b: -0.01),
+                    blue: RGBTriple(r: -0.01, g: 0.01, b: 1.04),
+                    offset: RGBTriple(r: 0.018, g: 0.008, b: 0.022)
+                ),
+                saturation: 1.14,
+                contrast: 1.05,
+                brightnessOffset: 0.022,
+                shadowTint: RGBTriple(r: 0.016, g: -0.004, b: 0.022),
+                shadowTintStrength: 0.55,
+                highlightTint: RGBTriple(r: 0.030, g: 0.010, b: 0.024),
+                highlightTintStrength: 0.80,
+                bloomIntensity: 0.38,
+                bloomRadiusPercent: 2.1,
+                halationIntensity: 0.22,
+                vignetteIntensity: vignette * 0.80,
+                grainStrength: grain * 0.70,
+                exposureEV: ev
+            )
+        }
+    }
+
+    // MARK: - Nikon (니콘 클래식 / 니콘 비비드)
+
+    public static func nikon(
+        _ preset: NikonPreset,
+        grainStrength: Double,
+        vignetteStrength: Double,
+        exposureEV: Double = 0.0
+    ) -> FilterParameters {
+        let ev = ExposureDial.clamped(exposureEV)
+        let grain = min(1.0, max(0.0, grainStrength))
+        let vignette = min(1.0, max(0.0, vignetteStrength))
+        switch preset {
+        case .classic:
+            // 니콘 클래식: 깊고 묵직한 하늘 블루, 선명한 그린, 또렷한 암부 디테일의 차가운 샤프 컬러
+            return FilterParameters(
+                id: "NIKON-classic",
+                displayName: "니콘 클래식",
+                matrix: ColorMatrix3x4(
+                    red: RGBTriple(r: 1.00, g: -0.03, b: -0.01),
+                    green: RGBTriple(r: -0.03, g: 1.07, b: -0.01),
+                    blue: RGBTriple(r: -0.02, g: 0.02, b: 1.14),
+                    offset: RGBTriple(r: -0.006, g: 0.000, b: 0.008)
+                ),
+                saturation: 1.08,
+                contrast: 1.14,
+                brightnessOffset: -0.006,
+                shadowTint: RGBTriple(r: -0.014, g: 0.002, b: 0.022),
+                shadowTintStrength: 0.50,
+                highlightTint: RGBTriple(r: -0.010, g: 0.010, b: 0.020),
+                highlightTintStrength: 0.35,
+                bloomIntensity: 0.05,
+                bloomRadiusPercent: 1.0,
+                halationIntensity: 0.04,
+                vignetteIntensity: vignette * 0.75,
+                grainStrength: grain * 0.65,
+                exposureEV: ev
+            )
+        case .vivid:
+            // 니콘 비비드: 높은 채도와 선명한 그린·블루, 또렷한 콘트라스트
+            return FilterParameters(
+                id: "NIKON-vivid",
+                displayName: "니콘 비비드",
+                matrix: ColorMatrix3x4(
+                    red: RGBTriple(r: 1.12, g: -0.06, b: -0.02),
+                    green: RGBTriple(r: -0.05, g: 1.16, b: -0.04),
+                    blue: RGBTriple(r: -0.02, g: -0.05, b: 1.18),
+                    offset: RGBTriple(r: 0.000, g: 0.004, b: 0.006)
+                ),
+                saturation: 1.24,
+                contrast: 1.10,
+                brightnessOffset: 0.0,
+                shadowTint: RGBTriple(r: -0.010, g: 0.004, b: 0.016),
+                shadowTintStrength: 0.35,
+                highlightTint: RGBTriple(r: -0.006, g: 0.006, b: 0.014),
+                highlightTintStrength: 0.25,
+                bloomIntensity: 0.04,
+                bloomRadiusPercent: 0.9,
+                halationIntensity: 0.03,
+                vignetteIntensity: vignette * 0.80,
+                grainStrength: grain * 0.60,
+                exposureEV: ev
+            )
+        }
+    }
+
+    // MARK: - Fuji (클래식 크롬 / X100)
+
+    public static func fuji(
+        _ preset: FujiPreset,
+        grainStrength: Double,
+        vignetteStrength: Double,
+        exposureEV: Double = 0.0
+    ) -> FilterParameters {
+        let ev = ExposureDial.clamped(exposureEV)
+        let grain = min(1.0, max(0.0, grainStrength))
+        let vignette = min(1.0, max(0.0, vignetteStrength))
+        switch preset {
+        case .classicChrome:
+            // 클래식 크롬: 은은한 채도·에메랄드 섀도·실버빛 하이라이트의 다큐멘터리 필름 톤
+            return FilterParameters(
+                id: "FUJI-classicChrome",
+                displayName: "클래식 크롬",
+                matrix: ColorMatrix3x4(
+                    red: RGBTriple(r: 1.00, g: -0.02, b: -0.02),
+                    green: RGBTriple(r: -0.02, g: 1.04, b: 0.00),
+                    blue: RGBTriple(r: -0.02, g: 0.02, b: 1.02),
+                    offset: RGBTriple(r: -0.010, g: 0.004, b: 0.006)
+                ),
+                saturation: 0.88,
+                contrast: 1.10,
+                brightnessOffset: -0.004,
+                shadowTint: RGBTriple(r: -0.024, g: 0.018, b: 0.014),
+                shadowTintStrength: 0.70,
+                highlightTint: RGBTriple(r: 0.012, g: 0.010, b: -0.004),
+                highlightTintStrength: 0.40,
+                bloomIntensity: 0.06,
+                bloomRadiusPercent: 1.1,
+                halationIntensity: 0.05,
+                vignetteIntensity: vignette * 0.70,
+                grainStrength: grain * 0.60,
+                exposureEV: ev
+            )
+        case .x100:
+            // 후지 X100: 청량한 시안·에메랄드 스냅 색감
+            return FilterParameters(
+                id: "FUJI-X100",
+                displayName: "후지 X100",
+                matrix: ColorMatrix3x4(
+                    red: RGBTriple(r: 0.98, g: -0.03, b: -0.02),
+                    green: RGBTriple(r: -0.04, g: 1.08, b: 0.01),
+                    blue: RGBTriple(r: -0.03, g: 0.04, b: 1.10),
+                    offset: RGBTriple(r: -0.006, g: 0.008, b: 0.012)
+                ),
+                saturation: 1.06,
+                contrast: 1.08,
+                brightnessOffset: 0.008,
+                shadowTint: RGBTriple(r: -0.028, g: 0.022, b: 0.024),
+                shadowTintStrength: 0.75,
+                highlightTint: RGBTriple(r: 0.008, g: 0.016, b: 0.010),
+                highlightTintStrength: 0.45,
+                bloomIntensity: 0.10,
+                bloomRadiusPercent: 1.3,
+                halationIntensity: 0.07,
+                vignetteIntensity: vignette * 0.65,
+                grainStrength: grain * 0.60,
+                exposureEV: ev
+            )
+        }
+    }
+
+    // MARK: - Kodak (골드 200)
+
+    public static func kodak(
+        _ preset: KodakPreset,
+        grainStrength: Double,
+        vignetteStrength: Double,
+        exposureEV: Double = 0.0
+    ) -> FilterParameters {
+        let ev = ExposureDial.clamped(exposureEV)
+        let grain = min(1.0, max(0.0, grainStrength))
+        let vignette = min(1.0, max(0.0, vignetteStrength))
+        switch preset {
+        case .gold200:
+            // 골드 200: 골드 옐로우 하이라이트·따뜻한 필름
+            return FilterParameters(
+                id: "KODAK-gold200",
+                displayName: "코닥 골드 200",
+                matrix: ColorMatrix3x4(
+                    red: RGBTriple(r: 1.08, g: 0.02, b: -0.02),
+                    green: RGBTriple(r: 0.01, g: 1.05, b: -0.02),
+                    blue: RGBTriple(r: -0.03, g: 0.02, b: 0.98),
+                    offset: RGBTriple(r: 0.016, g: 0.010, b: -0.004)
+                ),
+                saturation: 1.08,
+                contrast: 1.03,
+                brightnessOffset: 0.012,
+                shadowTint: RGBTriple(r: 0.018, g: 0.008, b: -0.008),
+                shadowTintStrength: 0.45,
+                highlightTint: RGBTriple(r: 0.045, g: 0.028, b: -0.015),
+                highlightTintStrength: 0.70,
+                bloomIntensity: 0.16,
+                bloomRadiusPercent: 1.6,
+                halationIntensity: 0.14,
+                vignetteIntensity: vignette * 0.70,
+                grainStrength: grain * 0.75,
+                exposureEV: ev
+            )
+        }
+    }
+
+    // MARK: - 개성 카메라 (Hasselblad 500C/M · Contax T2 · Polaroid SX-70)
+
+    public static func hasselblad(
+        _ preset: HasselbladPreset,
+        grainStrength: Double,
+        vignetteStrength: Double,
+        exposureEV: Double = 0.0
+    ) -> FilterParameters {
+        let ev = ExposureDial.clamped(exposureEV)
+        let grain = min(1.0, max(0.0, grainStrength))
+        let vignette = min(1.0, max(0.0, vignetteStrength))
+        return FilterParameters(
+            id: "HASSELBLAD-500CM",
+            displayName: "HASSELBLAD 500C/M",
+            matrix: ColorMatrix3x4(
+                red: RGBTriple(r: 1.03, g: -0.01, b: -0.01),
+                green: RGBTriple(r: -0.01, g: 1.03, b: 0.00),
+                blue: RGBTriple(r: -0.01, g: 0.01, b: 1.02),
+                offset: RGBTriple(r: -0.004, g: 0.000, b: 0.002)
+            ),
+            saturation: 1.02,
+            contrast: 1.06,
+            brightnessOffset: 0.0,
+            shadowTint: RGBTriple(r: -0.004, g: 0.008, b: 0.006),
+            shadowTintStrength: 0.40,
+            highlightTint: RGBTriple(r: 0.014, g: 0.010, b: 0.002),
+            highlightTintStrength: 0.35,
+            bloomIntensity: 0.08,
+            bloomRadiusPercent: 1.6,
+            halationIntensity: 0.06,
+            vignetteIntensity: vignette * 0.35,
+            grainStrength: grain * 0.50,
+            exposureEV: ev
+        )
+    }
+
+    public static func contax(
+        _ preset: ContaxPreset,
+        grainStrength: Double,
+        vignetteStrength: Double,
+        exposureEV: Double = 0.0
+    ) -> FilterParameters {
+        let ev = ExposureDial.clamped(exposureEV)
+        let grain = min(1.0, max(0.0, grainStrength))
+        let vignette = min(1.0, max(0.0, vignetteStrength))
+        return FilterParameters(
+            id: "CONTAX-T2",
+            displayName: "CONTAX T2",
+            matrix: ColorMatrix3x4(
+                red: RGBTriple(r: 1.06, g: -0.03, b: -0.01),
+                green: RGBTriple(r: -0.03, g: 1.08, b: 0.00),
+                blue: RGBTriple(r: -0.02, g: 0.01, b: 1.10),
+                offset: RGBTriple(r: 0.000, g: 0.004, b: 0.010)
+            ),
+            saturation: 1.10,
+            contrast: 1.15,
+            brightnessOffset: 0.004,
+            shadowTint: RGBTriple(r: -0.008, g: 0.004, b: 0.014),
+            shadowTintStrength: 0.40,
+            highlightTint: RGBTriple(r: 0.010, g: 0.010, b: 0.010),
+            highlightTintStrength: 0.30,
+            bloomIntensity: 0.30,
+            bloomRadiusPercent: 1.5,
+            halationIntensity: 0.28,
+            vignetteIntensity: vignette * 0.45,
+            grainStrength: grain * 0.50,
+            exposureEV: ev
+        )
+    }
+
+    public static func polaroid(
+        _ preset: PolaroidPreset,
+        grainStrength: Double,
+        vignetteStrength: Double,
+        exposureEV: Double = 0.0
+    ) -> FilterParameters {
+        let ev = ExposureDial.clamped(exposureEV)
+        let grain = min(1.0, max(0.0, grainStrength))
+        let vignette = min(1.0, max(0.0, vignetteStrength))
+        return FilterParameters(
+            id: "POLAROID-SX70",
+            displayName: "POLAROID SX-70",
+            matrix: ColorMatrix3x4(
+                red: RGBTriple(r: 1.04, g: 0.03, b: -0.02),
+                green: RGBTriple(r: 0.02, g: 1.00, b: -0.02),
+                blue: RGBTriple(r: -0.02, g: 0.03, b: 0.88),
+                offset: RGBTriple(r: 0.026, g: 0.020, b: 0.012)
+            ),
+            saturation: 0.86,
+            contrast: 0.90,
+            brightnessOffset: 0.028,
+            shadowTint: RGBTriple(r: 0.022, g: 0.012, b: 0.000),
+            shadowTintStrength: 1.0,
+            highlightTint: RGBTriple(r: 0.050, g: 0.040, b: 0.018),
+            highlightTintStrength: 1.0,
+            bloomIntensity: 0.42,
+            bloomRadiusPercent: 2.4,
+            halationIntensity: 0.30,
+            vignetteIntensity: vignette * 0.55,
+            grainStrength: grain * 0.70,
+            exposureEV: ev
+        )
+    }
 }
 
 // MARK: - Camera Settings (single source of truth)
@@ -1567,6 +2233,18 @@ public struct RetroSettings: Equatable, Codable {
     public var manualISO: Double = 200
     /// 실시간 노출 히스토그램 표시 여부
     public var histogramEnabled: Bool = true
+    /// 캐논 프리셋 (캐논 웜 / 캐논 IXY)
+    public var canonPreset: CanonPreset = .portrait
+    /// 니콘 프리셋 (니콘 클래식 / 니콘 비비드)
+    public var nikonPreset: NikonPreset = .classic
+    /// 후지 프리셋 (클래식 크롬 / X100)
+    public var fujiPreset: FujiPreset = .classicChrome
+    /// PHOTO ↔ VIDEO 촬영 모드
+    public var captureMode: CaptureMode = .photo
+    /// 빈티지 캠코더 90s 타임코드/날짜 오버레이
+    public var camcorderOverlayEnabled: Bool = true
+    /// 폴라로이드 SX-70 즉석 화이트 하단 여백 프레임
+    public var polaroidFrameEnabled: Bool = true
 
     public init() {}
 
@@ -1605,6 +2283,7 @@ public struct RetroSettings: Equatable, Codable {
         switch scene.recommendedBodyMode {
         case .leica: return leicaPreset == scene.recommendedLeicaPreset
         case .ccd: return ccdPreset == scene.recommendedCCDPreset
+        case .canon, .nikon, .fuji, .kodak, .hasselblad, .contax, .polaroid: return false
         }
     }
 
@@ -1614,27 +2293,127 @@ public struct RetroSettings: Equatable, Codable {
         aspectRatio = mode.defaultAspectRatio
     }
 
+    /// 현재 바디/프리셋 설정이 가리키는 통합 필름 룩.
+    public var resolvedFilmLook: FilmLook {
+        switch bodyMode {
+        case .leica:
+            switch leicaPreset {
+            case .std: return .leicaSTD
+            case .viv: return .leicaVIV
+            case .chr: return .leicaCHR
+            case .mono: return .leicaMONO
+            }
+        case .ccd:
+            switch ccdPreset {
+            case .ccd2004: return .ccd2004
+            case .softGlow: return .ccdSoftGlow
+            case .cool: return .ccdCool
+            }
+        case .canon:
+            switch canonPreset {
+            case .portrait: return .canonPortrait
+            case .ixy: return .canonIXY
+            }
+        case .nikon:
+            switch nikonPreset {
+            case .classic: return .nikonClassic
+            case .vivid: return .nikonVivid
+            }
+        case .fuji:
+            switch fujiPreset {
+            case .classicChrome: return .fujiClassicChrome
+            case .x100: return .fujiX100
+            }
+        case .kodak:
+            return .kodakGold200
+        case .hasselblad:
+            return .hasselblad500
+        case .contax:
+            return .contaxT2
+        case .polaroid:
+            return .polaroidSX70
+        }
+    }
+
+    /// 현재 필름 룩에 맞는 브랜드 UI 테마
+    public var brandTheme: CameraBrandTheme {
+        resolvedFilmLook.brandTheme
+    }
+
+    /// 통합 필름 룩 하나를 현재 설정에 한 번에 적용한다(바디 모드·프리셋·기본 비율 포함).
+    public mutating func apply(filmLook: FilmLook) {
+        switch filmLook {
+        case .leicaSTD:
+            setBodyMode(.leica); leicaPreset = .std
+        case .leicaVIV:
+            setBodyMode(.leica); leicaPreset = .viv
+        case .leicaCHR:
+            setBodyMode(.leica); leicaPreset = .chr
+        case .leicaMONO:
+            setBodyMode(.leica); leicaPreset = .mono
+        case .ccd2004:
+            setBodyMode(.ccd); ccdPreset = .ccd2004
+        case .ccdSoftGlow:
+            setBodyMode(.ccd); ccdPreset = .softGlow
+        case .ccdCool:
+            setBodyMode(.ccd); ccdPreset = .cool
+        case .canonPortrait:
+            setBodyMode(.canon); canonPreset = .portrait
+        case .canonIXY:
+            setBodyMode(.canon); canonPreset = .ixy
+        case .nikonClassic:
+            setBodyMode(.nikon); nikonPreset = .classic
+        case .nikonVivid:
+            setBodyMode(.nikon); nikonPreset = .vivid
+        case .fujiClassicChrome:
+            setBodyMode(.fuji); fujiPreset = .classicChrome
+        case .fujiX100:
+            setBodyMode(.fuji); fujiPreset = .x100
+        case .kodakGold200:
+            setBodyMode(.kodak)
+        case .hasselblad500:
+            setBodyMode(.hasselblad)
+        case .contaxT2:
+            setBodyMode(.contax)
+        case .polaroidSX70:
+            setBodyMode(.polaroid)
+        }
+    }
+
     public var activePresetTitle: String {
         switch bodyMode {
         case .leica: return leicaPreset.rawValue
         case .ccd: return ccdPreset.displayTitle
+        case .canon: return canonPreset.displayTitle
+        case .nikon: return nikonPreset.displayTitle
+        case .fuji: return fujiPreset.displayTitle
+        case .kodak: return KodakPreset.gold200.displayTitle
+        case .hasselblad: return HasselbladPreset.mediumFormat.displayTitle
+        case .contax: return ContaxPreset.tStar.displayTitle
+        case .polaroid: return PolaroidPreset.sx70.displayTitle
         }
     }
 
     public var activeFilterID: String {
-        switch bodyMode {
-        case .leica: return "LEICA-\(leicaPreset.rawValue)"
-        case .ccd: return "CCD-\(ccdPreset.rawValue)"
-        }
+        resolvedFilmLook.rawValue
     }
 
-    /// 두 모드 공통 토글: 워터마크(LEICA) 또는 날짜 스탬프(CCD)
+    /// 두 모드 공통 토글: 워터마크(LEICA) / 날짜 스탬프(CCD) / 즉석 프레임(POLAROID)
     public var overlayStampEnabled: Bool {
-        get { bodyMode == .leica ? leicaWatermarkEnabled : ccdDateStampEnabled }
+        get {
+            switch bodyMode {
+            case .leica: return leicaWatermarkEnabled
+            case .ccd: return ccdDateStampEnabled
+            case .polaroid: return polaroidFrameEnabled
+            case .canon, .nikon, .fuji, .kodak, .hasselblad, .contax: return leicaWatermarkEnabled
+            }
+        }
         set {
             switch bodyMode {
             case .leica: leicaWatermarkEnabled = newValue
             case .ccd: ccdDateStampEnabled = newValue
+            case .polaroid: polaroidFrameEnabled = newValue
+            case .canon, .nikon, .fuji, .kodak, .hasselblad, .contax: leicaWatermarkEnabled = newValue
             }
         }
     }
@@ -1646,6 +2425,55 @@ public struct RetroSettings: Equatable, Codable {
         case .ccd:
             return RetroPresets.ccd(
                 ccdPreset,
+                grainStrength: ccdGrainStrength,
+                vignetteStrength: ccdVignetteStrength,
+                exposureEV: exposureEV
+            )
+        case .canon:
+            return RetroPresets.canon(
+                canonPreset,
+                grainStrength: ccdGrainStrength,
+                vignetteStrength: ccdVignetteStrength,
+                exposureEV: exposureEV
+            )
+        case .nikon:
+            return RetroPresets.nikon(
+                nikonPreset,
+                grainStrength: ccdGrainStrength,
+                vignetteStrength: ccdVignetteStrength,
+                exposureEV: exposureEV
+            )
+        case .fuji:
+            return RetroPresets.fuji(
+                fujiPreset,
+                grainStrength: ccdGrainStrength,
+                vignetteStrength: ccdVignetteStrength,
+                exposureEV: exposureEV
+            )
+        case .kodak:
+            return RetroPresets.kodak(
+                .gold200,
+                grainStrength: ccdGrainStrength,
+                vignetteStrength: ccdVignetteStrength,
+                exposureEV: exposureEV
+            )
+        case .hasselblad:
+            return RetroPresets.hasselblad(
+                .mediumFormat,
+                grainStrength: ccdGrainStrength,
+                vignetteStrength: ccdVignetteStrength,
+                exposureEV: exposureEV
+            )
+        case .contax:
+            return RetroPresets.contax(
+                .tStar,
+                grainStrength: ccdGrainStrength,
+                vignetteStrength: ccdVignetteStrength,
+                exposureEV: exposureEV
+            )
+        case .polaroid:
+            return RetroPresets.polaroid(
+                .sx70,
                 grainStrength: ccdGrainStrength,
                 vignetteStrength: ccdVignetteStrength,
                 exposureEV: exposureEV
@@ -1692,6 +2520,20 @@ public struct RetroSettings: Equatable, Codable {
             return "LEICA · \(leicaPreset.rawValue) · \(zoomLevel.focalLabel) · \(aspectRatio.rawValue) · \(ev)"
         case .ccd:
             return "CCD 2004 · \(ccdPreset.wheelTitle) · \(aspectRatio.rawValue) · \(ev)"
+        case .canon:
+            return "CANON · \(canonPreset.displayTitle) · \(aspectRatio.rawValue) · \(ev)"
+        case .nikon:
+            return "NIKON · \(nikonPreset.displayTitle) · \(aspectRatio.rawValue) · \(ev)"
+        case .fuji:
+            return "FUJIFILM · \(fujiPreset.displayTitle) · \(aspectRatio.rawValue) · \(ev)"
+        case .kodak:
+            return "KODAK · \(KodakPreset.gold200.displayTitle) · \(aspectRatio.rawValue) · \(ev)"
+        case .hasselblad:
+            return "HASSELBLAD · 500C/M · \(aspectRatio.rawValue) · \(ev)"
+        case .contax:
+            return "CONTAX · T2 · \(aspectRatio.rawValue) · \(ev)"
+        case .polaroid:
+            return "POLAROID · SX-70 · \(aspectRatio.rawValue) · \(ev)"
         }
     }
 }
@@ -1780,6 +2622,7 @@ public enum ProGuideScene: String, CaseIterable, Identifiable, Codable {
         switch recommendedBodyMode {
         case .leica: return recommendedLeicaPreset.rawValue
         case .ccd: return recommendedCCDPreset.displayTitle
+        case .canon, .nikon, .fuji, .kodak, .hasselblad, .contax, .polaroid: return recommendedLeicaPreset.rawValue
         }
     }
 
@@ -2425,5 +3268,1646 @@ public struct DateStampLayout: Equatable {
             trailingMargin: trailing,
             bottomMargin: bottom
         )
+    }
+}
+
+// MARK: - Camera Brand UI Themes (필름 룩에 따라 실시간으로 바뀌는 카메라 UI 테마)
+
+/// `FilmLook`에 매핑되는 브랜드 UI 테마.
+/// 각 카메라 브랜드의 바디/데크 색감, LCD 백라이트, 포인트 컬러와 시그니처 크롬 요소를 정의한다.
+public enum CameraBrandTheme: String, CaseIterable, Identifiable, Codable {
+    case leica
+    case canon
+    case nikon
+    case fuji
+    case fujiX100
+    case kodak
+    case retroCCD
+    case hasselblad
+    case contax
+    case polaroid
+
+    public var id: String { rawValue }
+
+    /// 상단 LCD/바디에 표시되는 브랜드 배지
+    public var brandName: String {
+        switch self {
+        case .leica: return "LEICA M"
+        case .canon: return "CANON EOS / IXY"
+        case .nikon: return "NIKON FM / Z"
+        case .fuji: return "FUJIFILM"
+        case .fujiX100: return "FUJIFILM X100"
+        case .kodak: return "KODAK"
+        case .retroCCD: return "CCD 2004"
+        case .hasselblad: return "HASSELBLAD 500C/M"
+        case .contax: return "CONTAX T2"
+        case .polaroid: return "POLAROID SX-70"
+        }
+    }
+
+    /// 좁은 칩/배지용 짧은 브랜드 이름
+    public var shortBadge: String {
+        switch self {
+        case .leica: return "LEICA M"
+        case .canon: return "CANON"
+        case .nikon: return "NIKON"
+        case .fuji: return "FUJIFILM"
+        case .fujiX100: return "X100"
+        case .kodak: return "KODAK"
+        case .retroCCD: return "CCD 2004"
+        case .hasselblad: return "500C/M"
+        case .contax: return "CONTAX T2"
+        case .polaroid: return "SX-70"
+        }
+    }
+
+    /// 바디 배경
+    public var bodyHex: UInt32 {
+        switch self {
+        case .leica: return 0x0B0B0C
+        case .canon: return 0x14151A
+        case .nikon: return 0x101112
+        case .fuji: return 0x0E1211
+        case .fujiX100: return 0x101312
+        case .kodak: return 0x14110B
+        case .retroCCD: return 0x11141A
+        case .hasselblad: return 0x101211
+        case .contax: return 0x1A1710
+        case .polaroid: return 0x241A12
+        }
+    }
+
+    /// 칩/타일 패널 배경
+    public var panelHex: UInt32 {
+        switch self {
+        case .leica: return 0x2A2B2E
+        case .canon: return 0x2B2C30
+        case .nikon: return 0x24262A
+        case .fuji: return 0x22302B
+        case .fujiX100: return 0x26302C
+        case .kodak: return 0x332A16
+        case .retroCCD: return 0x1E2836
+        case .hasselblad: return 0x29302C
+        case .contax: return 0x322C1E
+        case .polaroid: return 0x3B2A1C
+        }
+    }
+
+    public var deckTopHex: UInt32 {
+        switch self {
+        case .leica: return 0x1D1E21
+        case .canon: return 0x25262B
+        case .nikon: return 0x1F2023
+        case .fuji: return 0x232C29
+        case .fujiX100: return 0x353B39
+        case .kodak: return 0x2D2614
+        case .retroCCD: return 0x2A303C
+        case .hasselblad: return 0x3A3F3C
+        case .contax: return 0x3B3423
+        case .polaroid: return 0x4A3423
+        }
+    }
+
+    public var deckBottomHex: UInt32 {
+        switch self {
+        case .leica: return 0x101113
+        case .canon: return 0x121317
+        case .nikon: return 0x0E0F10
+        case .fuji: return 0x101615
+        case .fujiX100: return 0x141817
+        case .kodak: return 0x15120A
+        case .retroCCD: return 0x121720
+        case .hasselblad: return 0x161A18
+        case .contax: return 0x16130C
+        case .polaroid: return 0x1C130C
+        }
+    }
+
+    public var deckBorderHex: UInt32 {
+        switch self {
+        case .leica: return 0x33353A
+        case .canon: return 0x4A4C52
+        case .nikon: return 0x2E3034
+        case .fuji: return 0x3A5048
+        case .fujiX100: return 0x5B6561
+        case .kodak: return 0x55481F
+        case .retroCCD: return 0x4A5A72
+        case .hasselblad: return 0x6A736E
+        case .contax: return 0x6C6248
+        case .polaroid: return 0x6F5236
+        }
+    }
+
+    // MARK: LCD Panel
+
+    public var lcdTopHex: UInt32 {
+        switch self {
+        case .leica: return 0x15180F
+        case .canon: return 0xF4F4EF
+        case .nikon: return 0x07150F
+        case .fuji: return 0x0B1A15
+        case .fujiX100: return 0x0A1714
+        case .kodak: return 0x1C1608
+        case .retroCCD: return 0x0A1220
+        case .hasselblad: return 0x0C1512
+        case .contax: return 0x10141C
+        case .polaroid: return 0x14100C
+        }
+    }
+
+    public var lcdBottomHex: UInt32 {
+        switch self {
+        case .leica: return 0x0B0D09
+        case .canon: return 0xD6D8D6
+        case .nikon: return 0x030D09
+        case .fuji: return 0x07110E
+        case .fujiX100: return 0x060F0D
+        case .kodak: return 0x110D05
+        case .retroCCD: return 0x060C16
+        case .hasselblad: return 0x070E0C
+        case .contax: return 0x080B12
+        case .polaroid: return 0x0B0806
+        }
+    }
+
+    public var lcdBorderHex: UInt32 {
+        switch self {
+        case .leica: return 0x3B3F33
+        case .canon: return 0x9FA2A6
+        case .nikon: return 0x1F3A2E
+        case .fuji: return 0x2C4A3E
+        case .fujiX100: return 0x24473B
+        case .kodak: return 0x5A4A18
+        case .retroCCD: return 0x2C3E58
+        case .hasselblad: return 0x345044
+        case .contax: return 0x2C3A56
+        case .polaroid: return 0x4A3A2A
+        }
+    }
+
+    public var lcdPrimaryHex: UInt32 {
+        switch self {
+        case .leica: return 0xFFF4DC
+        case .canon: return 0x1B1C1E
+        case .nikon: return 0xA8FFD7
+        case .fuji: return 0xE8F5EE
+        case .fujiX100: return 0xE6FFF4
+        case .kodak: return 0xFFE9A8
+        case .retroCCD: return 0xCFE8FF
+        case .hasselblad: return 0xEDE9D8
+        case .contax: return 0xE6F0FF
+        case .polaroid: return 0xFFF2DC
+        }
+    }
+
+    public var lcdAccentHex: UInt32 {
+        switch self {
+        case .leica: return 0xFF8A1E
+        case .canon: return 0xE0281E
+        case .nikon: return 0xFFD400
+        case .fuji: return 0x2FBF8F
+        case .fujiX100: return 0x27D18F
+        case .kodak: return 0xFFC928
+        case .retroCCD: return 0x5BC8FF
+        case .hasselblad: return 0x4FBF8F
+        case .contax: return 0x3F7BFF
+        case .polaroid: return 0xE8A25A
+        }
+    }
+
+    public var lcdDimHex: UInt32 {
+        switch self {
+        case .leica: return 0x8C7B62
+        case .canon: return 0x666A70
+        case .nikon: return 0x4F8F74
+        case .fuji: return 0x6F9C88
+        case .fujiX100: return 0x5B9C82
+        case .kodak: return 0xA88B3C
+        case .retroCCD: return 0x6E8CA8
+        case .hasselblad: return 0x7E9488
+        case .contax: return 0x7385A6
+        case .polaroid: return 0x9C8064
+        }
+    }
+
+    // MARK: Accents & Text
+
+    public var accentHex: UInt32 {
+        switch self {
+        case .leica: return 0xFF8A1E
+        case .canon: return 0xE0281E
+        case .nikon: return 0xFFD400
+        case .fuji: return 0x2FBF8F
+        case .fujiX100: return 0x27D18F
+        case .kodak: return 0xFFC928
+        case .retroCCD: return 0x5BC8FF
+        case .hasselblad: return 0x4FBF8F
+        case .contax: return 0x3F7BFF
+        case .polaroid: return 0xE8A25A
+        }
+    }
+
+    /// 레드닷/포인트 컬러
+    public var pointHex: UInt32 {
+        switch self {
+        case .leica: return 0xD92B2B
+        case .canon: return 0xE0281E
+        case .nikon: return 0xFFD400
+        case .fuji: return 0x2FBF8F
+        case .fujiX100: return 0x27D18F
+        case .kodak: return 0xE5392E
+        case .retroCCD: return 0x9FD8FF
+        case .hasselblad: return 0xD8DDD6
+        case .contax: return 0x3F7BFF
+        case .polaroid: return 0xD93B2B
+        }
+    }
+
+    public var textPrimaryHex: UInt32 {
+        switch self {
+        case .leica: return 0xF4F1EA
+        case .canon: return 0xFFFFFF
+        case .nikon: return 0xF2F2EC
+        case .fuji: return 0xF2F7F4
+        case .fujiX100: return 0xF4F7F5
+        case .kodak: return 0xFFF6E0
+        case .retroCCD: return 0xF0F5FF
+        case .hasselblad: return 0xF4F3EA
+        case .contax: return 0xF7F2E4
+        case .polaroid: return 0xFFF7EC
+        }
+    }
+
+    public var textDimHex: UInt32 {
+        switch self {
+        case .leica: return 0x9A9C9F
+        case .canon: return 0xA7AAB0
+        case .nikon: return 0x8F9A94
+        case .fuji: return 0x94A8A0
+        case .fujiX100: return 0x9BA8A3
+        case .kodak: return 0xB3A583
+        case .retroCCD: return 0x93A3B8
+        case .hasselblad: return 0xA2A8A3
+        case .contax: return 0xAEA58F
+        case .polaroid: return 0xB9A897
+        }
+    }
+
+    // MARK: Signature Chrome Flags
+
+    /// 캐논 화이트/실버 LCD 패널 (밝은 배경 + 어두운 글자)
+    public var isLightLCDPanel: Bool { self == .canon }
+    /// 캐논 시그니처 레드 링 포인트
+    public var usesRedRingAccent: Bool { self == .canon }
+    /// 니콘 시그니처 옐로우 스트라이프
+    public var usesYellowStripe: Bool { self == .nikon }
+    /// 후지 X100 에메랄드 그린 필름창
+    public var usesEmeraldFilmWindow: Bool { self == .fujiX100 }
+    /// 크롬 실버 베젤 (X100·Hasselblad·Contax·Polaroid·Y2K CCD)
+    public var usesChromeBezel: Bool {
+        switch self {
+        case .fujiX100, .hasselblad, .contax, .polaroid, .retroCCD: return true
+        default: return false
+        }
+    }
+    /// 하셀블라드 500C/M 1:1 중형 웨스트레벨 파인더
+    public var usesWaistLevelSquareFinder: Bool { self == .hasselblad }
+    /// 폴라로이드 즉석 화이트 하단 여백 프레임
+    public var usesInstantWhiteFrame: Bool { self == .polaroid }
+}
+
+// MARK: - Unified Film Look
+
+/// 앱에서 선택할 수 있는 모든 필름 룩(라이카·CCD·캐논·니콘·후지·코닥·개성 카메라).
+public enum FilmLook: String, CaseIterable, Identifiable, Codable {
+    case leicaSTD = "LEICA-STD"
+    case leicaVIV = "LEICA-VIV"
+    case leicaCHR = "LEICA-CHR"
+    case leicaMONO = "LEICA-MONO"
+    case ccd2004 = "CCD-ccd2004"
+    case ccdSoftGlow = "CCD-softGlow"
+    case ccdCool = "CCD-cool"
+    case canonPortrait = "CANON-portrait"
+    case canonIXY = "CANON-ixy"
+    case nikonClassic = "NIKON-classic"
+    case nikonVivid = "NIKON-vivid"
+    case fujiClassicChrome = "FUJI-classicChrome"
+    case fujiX100 = "FUJI-X100"
+    case kodakGold200 = "KODAK-gold200"
+    case hasselblad500 = "HASSELBLAD-500CM"
+    case contaxT2 = "CONTAX-T2"
+    case polaroidSX70 = "POLAROID-SX70"
+
+    public var id: String { rawValue }
+
+    public static let leicaLooks: [FilmLook] = [.leicaSTD, .leicaVIV, .leicaCHR, .leicaMONO]
+    public static let ccdLooks: [FilmLook] = [.ccd2004, .ccdSoftGlow, .ccdCool]
+    public static let canonLooks: [FilmLook] = [.canonPortrait, .canonIXY]
+    public static let nikonLooks: [FilmLook] = [.nikonClassic, .nikonVivid]
+    public static let fujiLooks: [FilmLook] = [.fujiClassicChrome, .fujiX100]
+    public static let kodakLooks: [FilmLook] = [.kodakGold200]
+    public static let specialtyLooks: [FilmLook] = [.hasselblad500, .contaxT2, .polaroidSX70]
+    public static let groupedLooks: [[FilmLook]] = [
+        leicaLooks, ccdLooks, canonLooks, nikonLooks, fujiLooks, kodakLooks, specialtyLooks
+    ]
+
+    /// UI 칩에 표시되는 직관적인 이름
+    public var displayName: String {
+        switch self {
+        case .leicaSTD: return "STD"
+        case .leicaVIV: return "VIV"
+        case .leicaCHR: return "CHR"
+        case .leicaMONO: return "MONO"
+        case .ccd2004: return "CCD 2004"
+        case .ccdSoftGlow: return "SOFT GLOW"
+        case .ccdCool: return "COOL"
+        case .canonPortrait: return "캐논 웜"
+        case .canonIXY: return "캐논 IXY"
+        case .nikonClassic: return "니콘 클래식"
+        case .nikonVivid: return "니콘 비비드"
+        case .fujiClassicChrome: return "후지 클래식 크롬"
+        case .fujiX100: return "후지 X100"
+        case .kodakGold200: return "코닥 골드 200"
+        case .hasselblad500: return "하셀블라드 500C/M"
+        case .contaxT2: return "콘탁스 T2"
+        case .polaroidSX70: return "폴라로이드 SX-70"
+        }
+    }
+
+    /// 영문 이름 (배지/필름 롤 기록용)
+    public var englishName: String {
+        switch self {
+        case .leicaSTD: return "LEICA NATURAL STD"
+        case .leicaVIV: return "LEICA VIVID"
+        case .leicaCHR: return "LEICA CLASSIC CHR"
+        case .leicaMONO: return "LEICA MONOCHROM"
+        case .ccd2004: return "CCD 2004"
+        case .ccdSoftGlow: return "CCD SOFT GLOW"
+        case .ccdCool: return "CCD COOL"
+        case .canonPortrait: return "CANON PORTRAIT"
+        case .canonIXY: return "CANON IXY"
+        case .nikonClassic: return "NIKON CLASSIC"
+        case .nikonVivid: return "NIKON VIVID"
+        case .fujiClassicChrome: return "FUJIFILM CLASSIC CHROME"
+        case .fujiX100: return "FUJIFILM X100"
+        case .kodakGold200: return "KODAK GOLD 200"
+        case .hasselblad500: return "HASSELBLAD 500C/M"
+        case .contaxT2: return "CONTAX T2"
+        case .polaroidSX70: return "POLAROID SX-70"
+        }
+    }
+
+    public var captionText: String {
+        switch self {
+        case .leicaSTD: return "자연 표준"
+        case .leicaVIV: return "선명 컬러"
+        case .leicaCHR: return "클래식 필름"
+        case .leicaMONO: return "모노크롬"
+        case .ccd2004: return "바랜 시안·그린"
+        case .ccdSoftGlow: return "은은한 블룸"
+        case .ccdCool: return "싸이월드 쿨톤"
+        case .canonPortrait: return "화사한 피부톤·부드러운 하이라이트"
+        case .canonIXY: return "2000년대 캐논 디카 톤"
+        case .nikonClassic: return "깊은 하늘 블루·묵직한 색"
+        case .nikonVivid: return "선명한 그린·샤프한 콘트라스트"
+        case .fujiClassicChrome: return "에메랄드·실버 톤"
+        case .fujiX100: return "청량한 시안·에메랄드 스냅"
+        case .kodakGold200: return "골드 옐로우·따뜻한 필름"
+        case .hasselblad500: return "6×6 중형 묵직한 계조"
+        case .contaxT2: return "칼자이스 T*·90s 글로우"
+        case .polaroidSX70: return "빈티지 즉석필름"
+        }
+    }
+
+    /// 브랜드 그룹 라벨
+    public var brandLabel: String {
+        switch self {
+        case .leicaSTD, .leicaVIV, .leicaCHR, .leicaMONO: return "LEICA"
+        case .ccd2004, .ccdSoftGlow, .ccdCool: return "CCD"
+        case .canonPortrait, .canonIXY: return "CANON"
+        case .nikonClassic, .nikonVivid: return "NIKON"
+        case .fujiClassicChrome, .fujiX100: return "FUJIFILM"
+        case .kodakGold200: return "KODAK"
+        case .hasselblad500: return "HASSELBLAD"
+        case .contaxT2: return "CONTAX"
+        case .polaroidSX70: return "POLAROID"
+        }
+    }
+
+    /// 이 룩이 속한 바디 모드 (라이브 카메라 바디 스위치/프리셋 휠 연동)
+    public var bodyMode: BodyMode {
+        switch self {
+        case .leicaSTD, .leicaVIV, .leicaCHR, .leicaMONO: return .leica
+        case .ccd2004, .ccdSoftGlow, .ccdCool: return .ccd
+        case .canonPortrait, .canonIXY: return .canon
+        case .nikonClassic, .nikonVivid: return .nikon
+        case .fujiClassicChrome, .fujiX100: return .fuji
+        case .kodakGold200: return .kodak
+        case .hasselblad500: return .hasselblad
+        case .contaxT2: return .contax
+        case .polaroidSX70: return .polaroid
+        }
+    }
+
+    /// 이 룩에 매핑되는 브랜드 UI 테마
+    public var brandTheme: CameraBrandTheme {
+        switch self {
+        case .leicaSTD, .leicaVIV, .leicaCHR, .leicaMONO: return .leica
+        case .ccd2004, .ccdSoftGlow, .ccdCool: return .retroCCD
+        case .canonPortrait, .canonIXY: return .canon
+        case .nikonClassic, .nikonVivid: return .nikon
+        case .fujiClassicChrome: return .fuji
+        case .fujiX100: return .fujiX100
+        case .kodakGold200: return .kodak
+        case .hasselblad500: return .hasselblad
+        case .contaxT2: return .contax
+        case .polaroidSX70: return .polaroid
+        }
+    }
+
+    public var isMonochrome: Bool { self == .leicaMONO }
+
+    /// 즉석 화이트 하단 여백 프레임이 자동으로 어울리는 즉석필름 룩
+    public var isInstantFilm: Bool { self == .polaroidSX70 }
+
+    /// 이 룩의 필터 파라미터. `id`는 `rawValue`와 일치한다.
+    public func filterParameters(
+        grainStrength: Double = 0.55,
+        vignetteStrength: Double = 0.45,
+        exposureEV: Double = 0.0
+    ) -> FilterParameters {
+        switch self {
+        case .leicaSTD: return RetroPresets.leica(.std, exposureEV: exposureEV)
+        case .leicaVIV: return RetroPresets.leica(.viv, exposureEV: exposureEV)
+        case .leicaCHR: return RetroPresets.leica(.chr, exposureEV: exposureEV)
+        case .leicaMONO: return RetroPresets.leica(.mono, exposureEV: exposureEV)
+        case .ccd2004: return RetroPresets.ccd(.ccd2004, grainStrength: grainStrength, vignetteStrength: vignetteStrength, exposureEV: exposureEV)
+        case .ccdSoftGlow: return RetroPresets.ccd(.softGlow, grainStrength: grainStrength, vignetteStrength: vignetteStrength, exposureEV: exposureEV)
+        case .ccdCool: return RetroPresets.ccd(.cool, grainStrength: grainStrength, vignetteStrength: vignetteStrength, exposureEV: exposureEV)
+        case .canonPortrait: return RetroPresets.canon(.portrait, grainStrength: grainStrength, vignetteStrength: vignetteStrength, exposureEV: exposureEV)
+        case .canonIXY: return RetroPresets.canon(.ixy, grainStrength: grainStrength, vignetteStrength: vignetteStrength, exposureEV: exposureEV)
+        case .nikonClassic: return RetroPresets.nikon(.classic, grainStrength: grainStrength, vignetteStrength: vignetteStrength, exposureEV: exposureEV)
+        case .nikonVivid: return RetroPresets.nikon(.vivid, grainStrength: grainStrength, vignetteStrength: vignetteStrength, exposureEV: exposureEV)
+        case .fujiClassicChrome: return RetroPresets.fuji(.classicChrome, grainStrength: grainStrength, vignetteStrength: vignetteStrength, exposureEV: exposureEV)
+        case .fujiX100: return RetroPresets.fuji(.x100, grainStrength: grainStrength, vignetteStrength: vignetteStrength, exposureEV: exposureEV)
+        case .kodakGold200: return RetroPresets.kodak(.gold200, grainStrength: grainStrength, vignetteStrength: vignetteStrength, exposureEV: exposureEV)
+        case .hasselblad500: return RetroPresets.hasselblad(.mediumFormat, grainStrength: grainStrength, vignetteStrength: vignetteStrength, exposureEV: exposureEV)
+        case .contaxT2: return RetroPresets.contax(.tStar, grainStrength: grainStrength, vignetteStrength: vignetteStrength, exposureEV: exposureEV)
+        case .polaroidSX70: return RetroPresets.polaroid(.sx70, grainStrength: grainStrength, vignetteStrength: vignetteStrength, exposureEV: exposureEV)
+        }
+    }
+}
+
+// MARK: - Filter Intensity Blending (0~100%)
+
+/// 원본 픽셀과 필터 결과 픽셀을 `intensity`(0.0~1.0) 비율로 블렌딩한다.
+public enum FilterIntensity {
+    /// 0...1 범위로 클램프 (NaN/무한대는 기본 1.0)
+    public static func clamped(_ value: Double) -> Double {
+        guard value.isFinite else { return 1.0 }
+        return min(1.0, max(0.0, value))
+    }
+
+    /// 0% = 원본, 100% = 필터 결과, 중간값은 선형 보간.
+    public static func blend(original: RGBTriple, filtered: RGBTriple, intensity: Double) -> RGBTriple {
+        let t = clamped(intensity)
+        let inv = 1.0 - t
+        return RGBTriple(
+            r: clamp01(original.r * inv + filtered.r * t),
+            g: clamp01(original.g * inv + filtered.g * t),
+            b: clamp01(original.b * inv + filtered.b * t)
+        )
+    }
+
+    private static func clamp01(_ value: Double) -> Double {
+        min(1.0, max(0.0, value))
+    }
+}
+
+public extension FilterParameters {
+    /// 필터를 적용한 결과를 `intensity`(0.0~1.0) 비율로 원본과 블렌딩한 픽셀.
+    func applyPixel(r: Double, g: Double, b: Double, intensity: Double) -> RGBTriple {
+        let filtered = applyPixel(r: r, g: g, b: b)
+        return FilterIntensity.blend(original: RGBTriple(r: r, g: g, b: b), filtered: filtered, intensity: intensity)
+    }
+}
+
+// MARK: - Capture Mode (PHOTO / VIDEO)
+
+public enum CaptureMode: String, CaseIterable, Identifiable, Codable {
+    case photo
+    case video
+
+    public var id: String { rawValue }
+
+    public var displayTitle: String {
+        switch self {
+        case .photo: return "PHOTO"
+        case .video: return "VIDEO"
+        }
+    }
+
+    public var koreanTitle: String {
+        switch self {
+        case .photo: return "사진"
+        case .video: return "동영상"
+        }
+    }
+
+    public var symbolName: String {
+        switch self {
+        case .photo: return "camera.fill"
+        case .video: return "video.fill"
+        }
+    }
+
+    public var next: CaptureMode { self == .photo ? .video : .photo }
+}
+
+// MARK: - Vintage Camcorder Timecode & 90s Overlay
+
+public enum CamcorderTimecode {
+    /// 초 단위 시간을 캠코더 타임코드로 포맷한다: "00:00", "01:05", 1시간 이상은 "1:01:01".
+    public static func format(seconds: TimeInterval) -> String {
+        let safe = seconds.isFinite ? seconds : 0
+        let total = max(0, Int(floor(safe)))
+        let hours = total / 3600
+        let minutes = (total % 3600) / 60
+        let secs = total % 60
+        if hours > 0 {
+            return String(format: "%d:%02d:%02d", hours, minutes, secs)
+        }
+        return String(format: "%02d:%02d", minutes, secs)
+    }
+
+    /// 빨간 닷 REC 타이머 라벨: "REC 00:07"
+    public static func recLabel(seconds: TimeInterval) -> String {
+        "REC " + format(seconds: seconds)
+    }
+}
+
+/// 90년대 캠코더 화면에 찍히던 날짜/시각 오버레이 포맷.
+public enum CamcorderOverlayFormatter {
+    private static let monthAbbreviations = [
+        "JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"
+    ]
+
+    /// "DEC. 18 2026"
+    public static func dateText(for date: Date, calendar: Calendar = DateStampFormatter.defaultCalendar()) -> String {
+        let c = calendar.dateComponents([.year, .month, .day], from: date)
+        let monthIndex = min(12, max(1, c.month ?? 1)) - 1
+        return String(format: "%@. %02d %04d", monthAbbreviations[monthIndex], c.day ?? 1, c.year ?? 2000)
+    }
+
+    /// "PM 9:03:05" (12시간제)
+    public static func clockText(for date: Date, calendar: Calendar = DateStampFormatter.defaultCalendar()) -> String {
+        let c = calendar.dateComponents([.hour, .minute, .second], from: date)
+        let hour24 = c.hour ?? 0
+        let suffix = hour24 >= 12 ? "PM" : "AM"
+        var hour12 = hour24 % 12
+        if hour12 == 0 { hour12 = 12 }
+        return String(format: "%@ %d:%02d:%02d", suffix, hour12, c.minute ?? 0, c.second ?? 0)
+    }
+
+    /// 영상에 각인되는 두 줄: [시각, 날짜]
+    public static func overlayLines(for date: Date, calendar: Calendar = DateStampFormatter.defaultCalendar()) -> [String] {
+        [clockText(for: date, calendar: calendar), dateText(for: date, calendar: calendar)]
+    }
+}
+
+/// 동영상 후처리(색감·그레인·90s 오버레이)에 사용하는 레시피.
+public struct VideoGradeRecipe: Equatable {
+    public let look: FilmLook
+    public let filterID: String
+    public let intensity: Double
+    public let grainStrength: Double
+    public let vignetteStrength: Double
+    public let exposureEV: Double
+    public let camcorderOverlayEnabled: Bool
+    public let overlayLines: [String]
+
+    public init(
+        look: FilmLook,
+        filterID: String,
+        intensity: Double,
+        grainStrength: Double,
+        vignetteStrength: Double,
+        exposureEV: Double,
+        camcorderOverlayEnabled: Bool,
+        overlayLines: [String]
+    ) {
+        self.look = look
+        self.filterID = filterID
+        self.intensity = intensity
+        self.grainStrength = grainStrength
+        self.vignetteStrength = vignetteStrength
+        self.exposureEV = exposureEV
+        self.camcorderOverlayEnabled = camcorderOverlayEnabled
+        self.overlayLines = overlayLines
+    }
+
+    public static func make(
+        settings: RetroSettings,
+        timestamp: Date,
+        calendar: Calendar = DateStampFormatter.defaultCalendar()
+    ) -> VideoGradeRecipe {
+        let look = settings.resolvedFilmLook
+        let lines = settings.camcorderOverlayEnabled
+            ? CamcorderOverlayFormatter.overlayLines(for: timestamp, calendar: calendar)
+            : []
+        return VideoGradeRecipe(
+            look: look,
+            filterID: look.rawValue,
+            intensity: 1.0,
+            grainStrength: settings.ccdGrainStrength,
+            vignetteStrength: settings.ccdVignetteStrength,
+            exposureEV: settings.exposureEV,
+            camcorderOverlayEnabled: settings.camcorderOverlayEnabled,
+            overlayLines: lines
+        )
+    }
+
+    public func filterParameters() -> FilterParameters {
+        look.filterParameters(grainStrength: grainStrength, vignetteStrength: vignetteStrength, exposureEV: exposureEV)
+    }
+}
+
+// MARK: - Photo EXIF Metadata (후편집 인화 프레임)
+
+/// 앨범 사진에서 읽어오는 촬영 스펙. 값이 없으면 사용자가 편집할 수 있다.
+public struct PhotoEXIFMetadata: Equatable, Codable {
+    public var focalLengthMM: Double?
+    public var aperture: Double?
+    public var exposureSeconds: Double?
+    public var iso: Int?
+    public var captureDate: Date?
+
+    public init(
+        focalLengthMM: Double? = nil,
+        aperture: Double? = nil,
+        exposureSeconds: Double? = nil,
+        iso: Int? = nil,
+        captureDate: Date? = nil
+    ) {
+        self.focalLengthMM = focalLengthMM
+        self.aperture = aperture
+        self.exposureSeconds = exposureSeconds
+        self.iso = iso
+        self.captureDate = captureDate
+    }
+
+    public static let empty = PhotoEXIFMetadata()
+
+    public var isEmpty: Bool {
+        focalLengthMM == nil && aperture == nil && exposureSeconds == nil && iso == nil && captureDate == nil
+    }
+
+    public var isComplete: Bool {
+        focalLengthMM != nil && aperture != nil && exposureSeconds != nil && iso != nil && captureDate != nil
+    }
+
+    public var focalText: String? {
+        guard let focal = focalLengthMM, focal > 0 else { return nil }
+        if abs(focal - focal.rounded()) < 0.05 {
+            return "\(Int(focal.rounded()))mm"
+        }
+        return String(format: "%.1fmm", focal)
+    }
+
+    public var apertureText: String? {
+        guard let value = aperture, value > 0 else { return nil }
+        if abs(value - value.rounded()) < 0.005 {
+            return String(format: "f/%.1f", value)
+        }
+        let tenths = (value * 10).rounded()
+        if abs(value * 10 - tenths) < 0.02 {
+            return String(format: "f/%.1f", value)
+        }
+        return String(format: "f/%.2f", value)
+    }
+
+    public var shutterText: String? {
+        guard let seconds = exposureSeconds, seconds > 0 else { return nil }
+        return ManualExposure.shutterLabel(seconds)
+    }
+
+    public var isoText: String? {
+        guard let value = iso, value > 0 else { return nil }
+        return "ISO \(value)"
+    }
+
+    public var specComponents: [String] {
+        [focalText, apertureText, shutterText, isoText].compactMap { $0 }
+    }
+
+    /// "50mm · f/1.8 · 1/125s · ISO 400"
+    public var specLine: String {
+        specComponents.joined(separator: " · ")
+    }
+
+    public func dateText(calendar: Calendar = DateStampFormatter.defaultCalendar()) -> String? {
+        guard let date = captureDate else { return nil }
+        return DateStampFormatter.leicaDateText(for: date, calendar: calendar)
+    }
+
+    /// 비어 있는 필드를 보조 값으로 채운다.
+    public func merged(with fallback: PhotoEXIFMetadata) -> PhotoEXIFMetadata {
+        PhotoEXIFMetadata(
+            focalLengthMM: focalLengthMM ?? fallback.focalLengthMM,
+            aperture: aperture ?? fallback.aperture,
+            exposureSeconds: exposureSeconds ?? fallback.exposureSeconds,
+            iso: iso ?? fallback.iso,
+            captureDate: captureDate ?? fallback.captureDate
+        )
+    }
+
+    // MARK: Editable field parsing
+
+    public static func parseFocalLength(_ text: String) -> Double? {
+        let cleaned = text.lowercased().replacingOccurrences(of: "mm", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let value = Double(cleaned), value > 0 else { return nil }
+        return value
+    }
+
+    public static func parseAperture(_ text: String) -> Double? {
+        let cleaned = text.lowercased().replacingOccurrences(of: "f/", with: "").replacingOccurrences(of: "f", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let value = Double(cleaned), value > 0 else { return nil }
+        return value
+    }
+
+    public static func parseShutter(_ text: String) -> Double? {
+        let cleaned = text.lowercased().replacingOccurrences(of: "s", with: "").replacingOccurrences(of: " ", with: "")
+        guard !cleaned.isEmpty else { return nil }
+        if cleaned.contains("/") {
+            let parts = cleaned.split(separator: "/")
+            guard parts.count == 2, let numerator = Double(parts[0]), let denominator = Double(parts[1]), numerator > 0, denominator > 0 else { return nil }
+            return numerator / denominator
+        }
+        guard let value = Double(cleaned), value > 0 else { return nil }
+        return value
+    }
+
+    public static func parseISO(_ text: String) -> Int? {
+        let digits = text.filter { $0.isNumber }
+        guard let value = Int(digits), value > 0 else { return nil }
+        return value
+    }
+
+    /// EXIF "yyyy:MM:dd HH:mm:ss" 문자열 파싱
+    public static func parseExifDateString(_ text: String, calendar: Calendar = DateStampFormatter.defaultCalendar()) -> Date? {
+        let formatter = DateFormatter()
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = calendar.timeZone
+        formatter.dateFormat = "yyyy:MM:dd HH:mm:ss"
+        return formatter.date(from: text.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+}
+
+// MARK: - Leica Gallery Print Frame (화이트 / 매트 블랙 여백 인화 프레임)
+
+public enum GalleryPrintFrameStyle: String, CaseIterable, Identifiable, Codable {
+    case white
+    case matteBlack
+
+    public var id: String { rawValue }
+
+    public var displayTitle: String {
+        switch self {
+        case .white: return "화이트"
+        case .matteBlack: return "매트 블랙"
+        }
+    }
+
+    public var backgroundHex: UInt32 {
+        switch self {
+        case .white: return 0xF6F3EC
+        case .matteBlack: return 0x111113
+        }
+    }
+
+    public var inkHex: UInt32 {
+        switch self {
+        case .white: return 0x17181A
+        case .matteBlack: return 0xF4F1EA
+        }
+    }
+
+    public var subInkHex: UInt32 {
+        switch self {
+        case .white: return 0x55575C
+        case .matteBlack: return 0x9A9C9F
+        }
+    }
+
+    public var separatorHex: UInt32 {
+        switch self {
+        case .white: return 0xDDD8CC
+        case .matteBlack: return 0x2A2B2E
+        }
+    }
+
+    public var redDotHex: UInt32 { 0xD92B2B }
+}
+
+public struct GalleryPrintMetadata: Equatable {
+    public let brandLabel: String
+    public let specLine: String
+    public let dateText: String
+    public let caption: String
+    public let lookTitle: String
+
+    public init(
+        brandLabel: String = "LEICA LUX",
+        specLine: String,
+        dateText: String,
+        caption: String = "",
+        lookTitle: String = ""
+    ) {
+        self.brandLabel = brandLabel
+        self.specLine = specLine
+        self.dateText = dateText
+        self.caption = caption
+        self.lookTitle = lookTitle
+    }
+
+    /// 우측 상단 날짜 + 룩 이름: "2026.12.18 · 캐논 웜"
+    public var dateLookText: String {
+        [dateText, lookTitle].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
+    public static func make(
+        exif: PhotoEXIFMetadata,
+        look: FilmLook,
+        caption: String = "",
+        date: Date = Date(),
+        calendar: Calendar = DateStampFormatter.defaultCalendar()
+    ) -> GalleryPrintMetadata {
+        let resolvedDate = exif.captureDate ?? date
+        let spec = exif.specLine.isEmpty ? look.englishName : exif.specLine
+        return GalleryPrintMetadata(
+            brandLabel: "LEICA LUX",
+            specLine: spec,
+            dateText: DateStampFormatter.leicaDateText(for: resolvedDate, calendar: calendar),
+            caption: caption.trimmingCharacters(in: .whitespacesAndNewlines),
+            lookTitle: look.displayName
+        )
+    }
+}
+
+public struct GalleryPrintLayout: Equatable {
+    public let style: GalleryPrintFrameStyle
+    public let photoWidth: Int
+    public let photoHeight: Int
+    public let border: Int
+    public let footerHeight: Int
+    public let outputWidth: Int
+    public let outputHeight: Int
+    public let photoRect: PixelRect
+    public let footerRect: PixelRect
+    public let redDotRect: PixelRect
+    public let brandRect: PixelRect
+    public let specRect: PixelRect
+    public let dateRect: PixelRect
+    public let captionRect: PixelRect
+    public let brandFontSize: Double
+    public let specFontSize: Double
+    public let dateFontSize: Double
+    public let captionFontSize: Double
+    public let hasCaption: Bool
+    public let backgroundColorHex: UInt32
+    public let inkColorHex: UInt32
+    public let subInkColorHex: UInt32
+    public let separatorColorHex: UInt32
+    public let redDotColorHex: UInt32
+
+    public static func make(
+        photoWidth: Int,
+        photoHeight: Int,
+        style: GalleryPrintFrameStyle,
+        hasCaption: Bool = true
+    ) -> GalleryPrintLayout {
+        let width = max(1, photoWidth)
+        let height = max(1, photoHeight)
+        let border = max(18, Int((Double(min(width, height)) * 0.045).rounded()))
+        let baseFooter = max(64, Int((Double(border) * 2.0).rounded()))
+        let captionExtra = hasCaption ? max(28, Int((Double(border) * 0.62).rounded())) : 0
+        let footerHeight = baseFooter + captionExtra
+        let outputWidth = width + border * 2
+        let outputHeight = border + height + footerHeight + border
+        let photoRect = PixelRect(x: border, y: border, width: width, height: height)
+        let footerTop = border + height
+        let footerRect = PixelRect(x: border, y: footerTop, width: width, height: footerHeight)
+
+        let textPad = max(10, Int((Double(border) * 0.32).rounded()))
+        let contentX = border + textPad
+        let contentW = max(20, width - textPad * 2)
+        let topPad = max(8, Int((Double(baseFooter) * 0.18).rounded()))
+        let dotDiameter = max(10, Int((Double(baseFooter) * 0.22).rounded()))
+        let dotX = contentX
+        let dotY = footerTop + topPad + max(0, (Int((Double(baseFooter) * 0.24) * 1.25) - dotDiameter) / 2)
+        let gap = max(6, dotDiameter / 2)
+        let textX = dotX + dotDiameter + gap
+        let rightWidth = max(24, Int((Double(contentW) * 0.34).rounded()))
+        let rightX = contentX + contentW - rightWidth
+        let leftWidth = max(0, rightX - gap - textX)
+
+        let brandFont = max(11, Double(baseFooter) * 0.24)
+        let specFont = max(9, Double(baseFooter) * 0.17)
+        let dateFont = max(9, Double(baseFooter) * 0.17)
+        let captionFont = max(9, Double(baseFooter) * 0.16)
+        let brandH = Int((brandFont * 1.25).rounded())
+        let specH = Int((specFont * 1.25).rounded())
+        let dateH = Int((dateFont * 1.25).rounded())
+        let rowGap = max(2, Int((Double(baseFooter) * 0.04).rounded()))
+
+        let brandRect = PixelRect(x: textX, y: footerTop + topPad, width: leftWidth, height: brandH)
+        let specRect = PixelRect(x: textX, y: footerTop + topPad + brandH + rowGap, width: leftWidth, height: specH)
+        let dateRect = PixelRect(x: rightX, y: footerTop + topPad, width: rightWidth, height: dateH)
+        let captionTop = footerTop + topPad + brandH + rowGap + specH + max(6, Int((Double(baseFooter) * 0.12).rounded()))
+        let captionH = hasCaption ? Int((captionFont * 1.3).rounded()) : 0
+        let captionRect = PixelRect(x: contentX, y: captionTop, width: contentW, height: captionH)
+
+        return GalleryPrintLayout(
+            style: style,
+            photoWidth: width,
+            photoHeight: height,
+            border: border,
+            footerHeight: footerHeight,
+            outputWidth: outputWidth,
+            outputHeight: outputHeight,
+            photoRect: photoRect,
+            footerRect: footerRect,
+            redDotRect: PixelRect(x: dotX, y: dotY, width: dotDiameter, height: dotDiameter),
+            brandRect: brandRect,
+            specRect: specRect,
+            dateRect: dateRect,
+            captionRect: captionRect,
+            brandFontSize: brandFont,
+            specFontSize: specFont,
+            dateFontSize: dateFont,
+            captionFontSize: captionFont,
+            hasCaption: hasCaption,
+            backgroundColorHex: style.backgroundHex,
+            inkColorHex: style.inkHex,
+            subInkColorHex: style.subInkHex,
+            separatorColorHex: style.separatorHex,
+            redDotColorHex: style.redDotHex
+        )
+    }
+}
+
+// MARK: - Polaroid SX-70 Instant White Frame
+
+public struct PolaroidFrameMetadata: Equatable {
+    public let brandLabel: String
+    public let caption: String
+    public let dateText: String
+
+    public init(brandLabel: String = "POLAROID SX-70", caption: String = "", dateText: String = "") {
+        self.brandLabel = brandLabel
+        self.caption = caption
+        self.dateText = dateText
+    }
+
+    public static func make(
+        caption: String = "",
+        date: Date = Date(),
+        calendar: Calendar = DateStampFormatter.defaultCalendar()
+    ) -> PolaroidFrameMetadata {
+        PolaroidFrameMetadata(
+            brandLabel: "POLAROID SX-70",
+            caption: caption.trimmingCharacters(in: .whitespacesAndNewlines),
+            dateText: DateStampFormatter.leicaDateText(for: date, calendar: calendar)
+        )
+    }
+}
+
+public struct PolaroidFrameLayout: Equatable {
+    public let photoWidth: Int
+    public let photoHeight: Int
+    public let sideBorder: Int
+    public let topBorder: Int
+    public let bottomBorder: Int
+    public let outputWidth: Int
+    public let outputHeight: Int
+    public let photoRect: PixelRect
+    public let bottomRect: PixelRect
+    public let brandRect: PixelRect
+    public let dateRect: PixelRect
+    public let captionRect: PixelRect
+    public let brandFontSize: Double
+    public let dateFontSize: Double
+    public let captionFontSize: Double
+    public let hasCaption: Bool
+    public let backgroundColorHex: UInt32
+    public let inkColorHex: UInt32
+
+    public static func make(photoWidth: Int, photoHeight: Int, hasCaption: Bool = false) -> PolaroidFrameLayout {
+        let width = max(1, photoWidth)
+        let height = max(1, photoHeight)
+        let side = max(18, Int((Double(min(width, height)) * 0.065).rounded()))
+        let top = side
+        let bottom = max(64, Int((Double(side) * 3.1).rounded())) + (hasCaption ? max(24, Int((Double(side) * 0.9).rounded())) : 0)
+        let outputWidth = width + side * 2
+        let outputHeight = top + height + bottom
+        let photoRect = PixelRect(x: side, y: top, width: width, height: height)
+        let bottomRect = PixelRect(x: side, y: top + height, width: width, height: bottom)
+
+        let textPad = max(10, Int((Double(side) * 0.15).rounded()))
+        let contentX = side + textPad
+        let contentW = max(20, width - textPad * 2)
+        let brandFont = max(10, Double(bottom) * 0.14)
+        let dateFont = max(9, Double(bottom) * 0.10)
+        let captionFont = max(9, Double(bottom) * 0.115)
+        let brandH = Int((brandFont * 1.25).rounded())
+        let dateH = Int((dateFont * 1.25).rounded())
+        let brandTop = top + height + max(8, Int((Double(bottom) * 0.14).rounded()))
+        let brandW = max(20, Int(Double(contentW) * 0.62))
+        let dateW = max(0, contentW - brandW - max(6, textPad))
+        let brandRect = PixelRect(x: contentX, y: brandTop, width: brandW, height: brandH)
+        let dateRect = PixelRect(x: contentX + contentW - dateW, y: brandTop + max(0, (brandH - dateH)), width: dateW, height: dateH)
+        let captionTop = brandRect.maxY + max(4, Int((Double(bottom) * 0.04).rounded()))
+        let captionH = hasCaption ? Int((captionFont * 1.3).rounded()) : 0
+        let captionRect = PixelRect(x: contentX, y: captionTop, width: contentW, height: captionH)
+
+        return PolaroidFrameLayout(
+            photoWidth: width,
+            photoHeight: height,
+            sideBorder: side,
+            topBorder: top,
+            bottomBorder: bottom,
+            outputWidth: outputWidth,
+            outputHeight: outputHeight,
+            photoRect: photoRect,
+            bottomRect: bottomRect,
+            brandRect: brandRect,
+            dateRect: dateRect,
+            captionRect: captionRect,
+            brandFontSize: brandFont,
+            dateFontSize: dateFont,
+            captionFontSize: captionFont,
+            hasCaption: hasCaption,
+            backgroundColorHex: 0xF7F4EA,
+            inkColorHex: 0x2B2620
+        )
+    }
+}
+
+// MARK: - 4-Cut Photo Booth (2×2 · 1×4 Strip)
+
+public enum PhotoBoothLayoutMode: String, CaseIterable, Identifiable, Codable {
+    case grid2x2 = "2x2"
+    case strip1x4 = "1x4"
+
+    public var id: String { rawValue }
+
+    public var displayTitle: String {
+        switch self {
+        case .grid2x2: return "2×2"
+        case .strip1x4: return "1×4 스트립"
+        }
+    }
+
+    public var columns: Int { self == .grid2x2 ? 2 : 1 }
+    public var rows: Int { self == .grid2x2 ? 2 : 4 }
+    public var cellCount: Int { 4 }
+
+    public var next: PhotoBoothLayoutMode { self == .grid2x2 ? .strip1x4 : .grid2x2 }
+}
+
+public enum PhotoBoothFrameStyle: String, CaseIterable, Identifiable, Codable {
+    case white
+    case matteBlack
+
+    public var id: String { rawValue }
+
+    public var displayTitle: String {
+        switch self {
+        case .white: return "화이트"
+        case .matteBlack: return "매트 블랙"
+        }
+    }
+
+    public var backgroundHex: UInt32 {
+        switch self {
+        case .white: return 0xF6F3EC
+        case .matteBlack: return 0x111113
+        }
+    }
+
+    public var inkHex: UInt32 {
+        switch self {
+        case .white: return 0x17181A
+        case .matteBlack: return 0xF4F1EA
+        }
+    }
+
+    public var subInkHex: UInt32 {
+        switch self {
+        case .white: return 0x55575C
+        case .matteBlack: return 0x9A9C9F
+        }
+    }
+
+    public var borderHex: UInt32 {
+        switch self {
+        case .white: return 0xD6D0C2
+        case .matteBlack: return 0x2E3034
+        }
+    }
+}
+
+public struct PhotoBoothMetadata: Equatable {
+    public let dateText: String
+    public let caption: String
+    public let lookTitle: String
+
+    public init(dateText: String, caption: String = "", lookTitle: String = "") {
+        self.dateText = dateText
+        self.caption = caption
+        self.lookTitle = lookTitle
+    }
+
+    /// 좌측 하단 각인: "2026.12.18 · 캐논 웜"
+    public var dateLine: String {
+        [dateText, lookTitle].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
+    public static func make(
+        date: Date = Date(),
+        caption: String = "",
+        look: FilmLook? = nil,
+        calendar: Calendar = DateStampFormatter.defaultCalendar()
+    ) -> PhotoBoothMetadata {
+        PhotoBoothMetadata(
+            dateText: DateStampFormatter.leicaDateText(for: date, calendar: calendar),
+            caption: caption.trimmingCharacters(in: .whitespacesAndNewlines),
+            lookTitle: look?.displayName ?? ""
+        )
+    }
+}
+
+public struct PhotoBoothLayout: Equatable {
+    public let mode: PhotoBoothLayoutMode
+    public let style: PhotoBoothFrameStyle
+    public let cellWidth: Int
+    public let cellHeight: Int
+    public let outerPadding: Int
+    public let gutter: Int
+    public let footerHeight: Int
+    public let outputWidth: Int
+    public let outputHeight: Int
+    public let cellRects: [PixelRect]
+    public let footerRect: PixelRect
+    public let dateRect: PixelRect
+    public let captionRect: PixelRect
+    public let dateFontSize: Double
+    public let captionFontSize: Double
+    public let hasCaption: Bool
+    public let backgroundColorHex: UInt32
+    public let inkHex: UInt32
+    public let subInkHex: UInt32
+    public let borderHex: UInt32
+
+    public static func make(
+        mode: PhotoBoothLayoutMode,
+        style: PhotoBoothFrameStyle,
+        cellWidth: Int,
+        cellHeight: Int,
+        hasCaption: Bool = true
+    ) -> PhotoBoothLayout {
+        let cw = max(1, cellWidth)
+        let ch = max(1, cellHeight)
+        let pad = max(14, Int((Double(min(cw, ch)) * 0.055).rounded()))
+        let gutter = max(8, Int((Double(pad) * 0.55).rounded()))
+        let footer = max(48, Int((Double(pad) * 2.2).rounded())) + (hasCaption ? max(20, Int((Double(pad) * 0.7).rounded())) : 0)
+        let columns = mode.columns
+        let rows = mode.rows
+        let outputWidth = pad * 2 + cw * columns + gutter * (columns - 1)
+        let contentHeight = ch * rows + gutter * (rows - 1)
+        let outputHeight = pad + contentHeight + footer + pad
+
+        var rects: [PixelRect] = []
+        for row in 0..<rows {
+            for column in 0..<columns {
+                rects.append(PixelRect(
+                    x: pad + column * (cw + gutter),
+                    y: pad + row * (ch + gutter),
+                    width: cw,
+                    height: ch
+                ))
+            }
+        }
+
+        let footerTop = pad + contentHeight
+        let footerRect = PixelRect(x: pad, y: footerTop, width: outputWidth - pad * 2, height: footer)
+        let innerTop = footerTop + max(8, Int((Double(footer) * 0.20).rounded()))
+        let dateFont = max(10, Double(footer) * 0.22)
+        let captionFont = max(9, Double(footer) * 0.17)
+        let dateH = Int((dateFont * 1.25).rounded())
+        let captionH = hasCaption ? Int((captionFont * 1.25).rounded()) : 0
+        let contentW = max(20, outputWidth - pad * 2)
+        let dateW = max(24, Int((Double(contentW) * 0.36).rounded()))
+        let dateRect = PixelRect(x: pad, y: innerTop, width: dateW, height: dateH)
+        let captionX = pad + dateW + max(6, gutter)
+        let captionW = max(0, (outputWidth - pad) - captionX)
+        let captionRect = PixelRect(x: captionX, y: innerTop + max(0, (dateH - captionH) / 2), width: captionW, height: captionH)
+
+        return PhotoBoothLayout(
+            mode: mode,
+            style: style,
+            cellWidth: cw,
+            cellHeight: ch,
+            outerPadding: pad,
+            gutter: gutter,
+            footerHeight: footer,
+            outputWidth: outputWidth,
+            outputHeight: outputHeight,
+            cellRects: rects,
+            footerRect: footerRect,
+            dateRect: dateRect,
+            captionRect: captionRect,
+            dateFontSize: dateFont,
+            captionFontSize: captionFont,
+            hasCaption: hasCaption,
+            backgroundColorHex: style.backgroundHex,
+            inkHex: style.inkHex,
+            subInkHex: style.subInkHex,
+            borderHex: style.borderHex
+        )
+    }
+}
+
+// MARK: - Film Roll (필름 롤 · 밀착 인화지 보관소)
+
+public enum FilmRollMediaKind: String, Codable {
+    case photo
+    case video
+}
+
+/// 촬영 스펙 메타데이터 (렌즈·조리개·셔터·ISO·필터)
+public struct FilmRollMetadata: Equatable, Codable {
+    public var lookID: String
+    public var lookName: String
+    public var lensName: String
+    public var focalLengthMM: Int
+    public var apertureLabel: String
+    public var shutterLabel: String
+    public var isoLabel: String
+    public var presetCode: String
+    public var filterName: String
+    public var caption: String?
+
+    public init(
+        lookID: String,
+        lookName: String,
+        lensName: String,
+        focalLengthMM: Int,
+        apertureLabel: String,
+        shutterLabel: String,
+        isoLabel: String,
+        presetCode: String,
+        filterName: String,
+        caption: String? = nil
+    ) {
+        self.lookID = lookID
+        self.lookName = lookName
+        self.lensName = lensName
+        self.focalLengthMM = focalLengthMM
+        self.apertureLabel = apertureLabel
+        self.shutterLabel = shutterLabel
+        self.isoLabel = isoLabel
+        self.presetCode = presetCode
+        self.filterName = filterName
+        self.caption = caption
+    }
+
+    public static func make(
+        settings: RetroSettings,
+        liveExposure: LiveExposureReading? = nil,
+        physicalApertureSupported: Bool = true,
+        caption: String? = nil
+    ) -> FilmRollMetadata {
+        let readout = FakeExposureMeter.readout(
+            for: settings,
+            liveExposure: liveExposure,
+            physicalApertureSupported: physicalApertureSupported
+        )
+        let look = settings.resolvedFilmLook
+        return FilmRollMetadata(
+            lookID: look.rawValue,
+            lookName: look.displayName,
+            lensName: settings.zoomLevel.lensName,
+            focalLengthMM: settings.zoomLevel.focalLengthMM,
+            apertureLabel: readout.apertureText,
+            shutterLabel: readout.shutterText,
+            isoLabel: readout.isoText,
+            presetCode: look.rawValue,
+            filterName: look.displayName,
+            caption: caption
+        )
+    }
+}
+
+public struct FilmRollItem: Equatable, Codable, Identifiable {
+    public let id: UUID
+    public var kind: FilmRollMediaKind
+    public var fileName: String
+    public var thumbnailFileName: String
+    public var createdAt: Date
+    public var lookID: String
+    public var lookName: String
+    public var lensName: String
+    public var focalLengthMM: Int
+    public var apertureLabel: String
+    public var shutterLabel: String
+    public var isoLabel: String
+    public var presetCode: String
+    public var filterName: String
+    public var caption: String?
+    public var isFavorite: Bool
+    public var durationSeconds: Double?
+
+    public init(
+        id: UUID = UUID(),
+        kind: FilmRollMediaKind,
+        fileName: String,
+        thumbnailFileName: String,
+        createdAt: Date = Date(),
+        lookID: String,
+        lookName: String,
+        lensName: String,
+        focalLengthMM: Int,
+        apertureLabel: String,
+        shutterLabel: String,
+        isoLabel: String,
+        presetCode: String,
+        filterName: String,
+        caption: String? = nil,
+        isFavorite: Bool = false,
+        durationSeconds: Double? = nil
+    ) {
+        self.id = id
+        self.kind = kind
+        self.fileName = fileName
+        self.thumbnailFileName = thumbnailFileName
+        self.createdAt = createdAt
+        self.lookID = lookID
+        self.lookName = lookName
+        self.lensName = lensName
+        self.focalLengthMM = focalLengthMM
+        self.apertureLabel = apertureLabel
+        self.shutterLabel = shutterLabel
+        self.isoLabel = isoLabel
+        self.presetCode = presetCode
+        self.filterName = filterName
+        self.caption = caption
+        self.isFavorite = isFavorite
+        self.durationSeconds = durationSeconds
+    }
+
+    /// 밀착 인화지 캡션: "50mm · f/1.8 · STD"
+    public var specCaption: String {
+        "\(focalLengthMM)mm · \(apertureLabel) · \(filterName)"
+    }
+}
+
+/// 앱 문서 디렉터리의 필름 롤 저장소.
+/// 이미지/동영상 파일과 썸네일, 촬영 스펙 인덱스(index.json)를 함께 보관한다.
+public final class FilmRollStore {
+    public static let shared = FilmRollStore()
+
+    public let directoryURL: URL
+    private let fileManager: FileManager
+    private let lock = NSLock()
+    private var itemsStorage: [FilmRollItem] = []
+    private let indexFileName = "index.json"
+    private let photosFolderName = "photos"
+    private let videosFolderName = "videos"
+    private let thumbsFolderName = "thumbs"
+
+    public init(directory: URL? = nil, fileManager: FileManager = .default) {
+        self.fileManager = fileManager
+        if let directory = directory {
+            self.directoryURL = directory
+        } else if let docs = fileManager.urls(for: .documentDirectory, in: .userDomainMask).first {
+            self.directoryURL = docs.appendingPathComponent("RetroLeicaCam", isDirectory: true)
+        } else {
+            self.directoryURL = fileManager.temporaryDirectory.appendingPathComponent("RetroLeicaCam", isDirectory: true)
+        }
+        prepareDirectories()
+        _ = reload()
+    }
+
+    public var indexURL: URL { directoryURL.appendingPathComponent(indexFileName) }
+    public var photosDirectoryURL: URL { directoryURL.appendingPathComponent(photosFolderName, isDirectory: true) }
+    public var videosDirectoryURL: URL { directoryURL.appendingPathComponent(videosFolderName, isDirectory: true) }
+    public var thumbsDirectoryURL: URL { directoryURL.appendingPathComponent(thumbsFolderName, isDirectory: true) }
+
+    private func prepareDirectories() {
+        let fm = fileManager
+        for url in [directoryURL, photosDirectoryURL, videosDirectoryURL, thumbsDirectoryURL] {
+            if !fm.fileExists(atPath: url.path) {
+                try? fm.createDirectory(at: url, withIntermediateDirectories: true)
+            }
+        }
+    }
+
+    /// 인덱스를 다시 읽어 최신순(촬영 시각 내림차순)으로 정렬한다.
+    @discardableResult
+    public func reload() -> [FilmRollItem] {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let data = try? Data(contentsOf: indexURL),
+              let decoded = try? JSONDecoder().decode([FilmRollItem].self, from: data) else {
+            itemsStorage = []
+            return []
+        }
+        itemsStorage = decoded.sorted { lhs, rhs in
+            if lhs.createdAt == rhs.createdAt { return lhs.id.uuidString < rhs.id.uuidString }
+            return lhs.createdAt > rhs.createdAt
+        }
+        return itemsStorage
+    }
+
+    public var items: [FilmRollItem] {
+        lock.lock()
+        defer { lock.unlock() }
+        return itemsStorage
+    }
+
+    public func item(withID id: UUID) -> FilmRollItem? {
+        lock.lock()
+        defer { lock.unlock() }
+        return itemsStorage.first(where: { $0.id == id })
+    }
+
+    /// ★ 베스트 컷만 보거나 전체를 본다.
+    public func filtered(favoritesOnly: Bool) -> [FilmRollItem] {
+        let all = items
+        return favoritesOnly ? all.filter { $0.isFavorite } : all
+    }
+
+    @discardableResult
+    public func addPhoto(
+        imageData: Data,
+        thumbnailData: Data? = nil,
+        metadata: FilmRollMetadata,
+        createdAt: Date = Date()
+    ) throws -> FilmRollItem {
+        prepareDirectories()
+        let id = UUID()
+        let fileName = "\(id.uuidString).jpg"
+        let thumbnailFileName = "\(id.uuidString).jpg"
+        try imageData.write(to: photosDirectoryURL.appendingPathComponent(fileName), options: .atomic)
+        try (thumbnailData ?? imageData).write(to: thumbsDirectoryURL.appendingPathComponent(thumbnailFileName), options: .atomic)
+        let item = makeItem(
+            id: id,
+            kind: .photo,
+            fileName: fileName,
+            thumbnailFileName: thumbnailFileName,
+            metadata: metadata,
+            createdAt: createdAt,
+            durationSeconds: nil
+        )
+        insert(item)
+        return item
+    }
+
+    @discardableResult
+    public func addVideo(
+        videoURL: URL,
+        thumbnailData: Data? = nil,
+        metadata: FilmRollMetadata,
+        durationSeconds: Double,
+        createdAt: Date = Date()
+    ) throws -> FilmRollItem {
+        prepareDirectories()
+        let id = UUID()
+        let ext = videoURL.pathExtension.isEmpty ? "mp4" : videoURL.pathExtension
+        let fileName = "\(id.uuidString).\(ext)"
+        let thumbnailFileName = "\(id.uuidString).jpg"
+        let destination = videosDirectoryURL.appendingPathComponent(fileName)
+        if fileManager.fileExists(atPath: destination.path) {
+            try fileManager.removeItem(at: destination)
+        }
+        try fileManager.copyItem(at: videoURL, to: destination)
+        if let thumbnailData = thumbnailData {
+            try thumbnailData.write(to: thumbsDirectoryURL.appendingPathComponent(thumbnailFileName), options: .atomic)
+        }
+        let item = makeItem(
+            id: id,
+            kind: .video,
+            fileName: fileName,
+            thumbnailFileName: thumbnailFileName,
+            metadata: metadata,
+            createdAt: createdAt,
+            durationSeconds: durationSeconds
+        )
+        insert(item)
+        return item
+    }
+
+    private func makeItem(
+        id: UUID,
+        kind: FilmRollMediaKind,
+        fileName: String,
+        thumbnailFileName: String,
+        metadata: FilmRollMetadata,
+        createdAt: Date,
+        durationSeconds: Double?
+    ) -> FilmRollItem {
+        FilmRollItem(
+            id: id,
+            kind: kind,
+            fileName: fileName,
+            thumbnailFileName: thumbnailFileName,
+            createdAt: createdAt,
+            lookID: metadata.lookID,
+            lookName: metadata.lookName,
+            lensName: metadata.lensName,
+            focalLengthMM: metadata.focalLengthMM,
+            apertureLabel: metadata.apertureLabel,
+            shutterLabel: metadata.shutterLabel,
+            isoLabel: metadata.isoLabel,
+            presetCode: metadata.presetCode,
+            filterName: metadata.filterName,
+            caption: metadata.caption,
+            isFavorite: false,
+            durationSeconds: durationSeconds
+        )
+    }
+
+    private func insert(_ item: FilmRollItem) {
+        lock.lock()
+        itemsStorage.insert(item, at: 0)
+        itemsStorage.sort { lhs, rhs in
+            if lhs.createdAt == rhs.createdAt { return lhs.id.uuidString < rhs.id.uuidString }
+            return lhs.createdAt > rhs.createdAt
+        }
+        let snapshot = itemsStorage
+        lock.unlock()
+        saveIndex(snapshot)
+    }
+
+    @discardableResult
+    public func toggleFavorite(id: UUID) -> FilmRollItem? {
+        lock.lock()
+        guard let index = itemsStorage.firstIndex(where: { $0.id == id }) else {
+            lock.unlock()
+            return nil
+        }
+        itemsStorage[index].isFavorite.toggle()
+        let updated = itemsStorage[index]
+        let snapshot = itemsStorage
+        lock.unlock()
+        saveIndex(snapshot)
+        return updated
+    }
+
+    @discardableResult
+    public func delete(id: UUID) -> Bool {
+        lock.lock()
+        guard let index = itemsStorage.firstIndex(where: { $0.id == id }) else {
+            lock.unlock()
+            return false
+        }
+        let removed = itemsStorage.remove(at: index)
+        let snapshot = itemsStorage
+        lock.unlock()
+        let fm = fileManager
+        let mainURL = removed.kind == .video
+            ? videosDirectoryURL.appendingPathComponent(removed.fileName)
+            : photosDirectoryURL.appendingPathComponent(removed.fileName)
+        let thumbURL = thumbsDirectoryURL.appendingPathComponent(removed.thumbnailFileName)
+        try? fm.removeItem(at: mainURL)
+        try? fm.removeItem(at: thumbURL)
+        saveIndex(snapshot)
+        return true
+    }
+
+    public func imageURL(for item: FilmRollItem) -> URL {
+        imageURL(forID: item.id, kind: item.kind, fileName: item.fileName)
+    }
+
+    public func imageURL(forID id: UUID, kind: FilmRollMediaKind, fileName: String) -> URL {
+        let folder = kind == .video ? videosDirectoryURL : photosDirectoryURL
+        return folder.appendingPathComponent(fileName)
+    }
+
+    public func thumbnailURL(for item: FilmRollItem) -> URL {
+        thumbsDirectoryURL.appendingPathComponent(item.thumbnailFileName)
+    }
+
+    public func imageData(for item: FilmRollItem) -> Data? {
+        try? Data(contentsOf: imageURL(for: item))
+    }
+
+    private func saveIndex(_ snapshot: [FilmRollItem]) {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        guard let data = try? encoder.encode(snapshot) else { return }
+        try? data.write(to: indexURL, options: .atomic)
     }
 }

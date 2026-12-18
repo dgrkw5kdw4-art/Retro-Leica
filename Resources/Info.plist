@@ -24,6 +24,8 @@
 	<true/>
 	<key>NSCameraUsageDescription</key>
 	<string>라이카·CCD 감성 사진을 촬영하기 위해 카메라를 사용합니다.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>빈티지 캠코더 동영상 모드에서 소리를 함께 녹음하기 위해 마이크를 사용합니다.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>촬영한 사진을 사진첩에 저장하기 위해 사용합니다.</string>
 	<key>NSPhotoLibraryUsageDescription</key>

@@ -51,23 +51,69 @@
 
 ---
 
+## 🆕 차별화 기능 4종 + 확장 카메라 룩 & 브랜드 UI 테마
+
+### 1. 🎞️ 앨범 사진 후편집 (`PostEditorSheet`)
+- `PhotosUI.PhotosPicker`로 기존 앨범 사진을 불러와 현재 앱의 모든 필름 룩(Leica·CCD·Canon·Nikon·Fuji·Kodak·개성 카메라)을 **0~100% 강도 슬라이더**로 실시간 미리보기·적용합니다. `RetroFilterEngine`이 원본과 필터 결과를 `intensity` 비율로 블렌딩합니다(`FilterIntensity`).
+- 사진 데이터의 EXIF(`CGImageSourceCopyPropertiesAtIndex` — `PhotoMetadataLoader`)에서 초점거리·조리개·셔터·ISO·촬영일시를 읽어오고, 없으면 직접 편집할 수 있습니다.
+- 하단 여백에 `LEICA LUX` + 실제 EXIF 스펙 + 날짜·룩 + 선택 문구가 각인되는 **라이카 갤러리 인화 프레임**(화이트 / 매트 블랙)을 입혀 `PHPhotoLibrary`로 사진첩에 저장합니다(`GalleryPrintLayout`, `GalleryPrintRenderer`).
+
+### 2. 🖼️ 라이카 여백 인화 프레임 & 4컷 포토부스 (`PhotoBoothSheet`)
+- 단일 사진용 라이카 갤러리 인화 프레임(화이트/매트 블랙 여백 + 하단 `LEICA LUX` + EXIF 스펙 + 문구/날짜).
+- **4컷 포토부스**: 앨범 또는 앱 필름 롤에서 4장을 골라 `2×2` 또는 `1×4` 스트립 레이아웃으로 합성합니다. 화이트/매트 블랙 프레임, 날짜·문구 각인, 필터 일괄 적용(0~100%) 후 고해상도(셀 1080×1350)로 저장합니다(`PhotoBoothLayout`, `PhotoBoothRenderer`).
+
+### 3. 📹 빈티지 캠코더 · 시네마 동영상 모드 (`PHOTO` ↔ `VIDEO`)
+- 뷰파인더 상단 `PHOTO ↔ VIDEO` 모드 토글, 녹화 중 **REC 00:00 빨간 닷 타이머**, `CaptureMode` 설정.
+- `AVCaptureMovieFileOutput` + 마이크 오디오 입력(`AVCaptureDevice.default(for: .audio)`)으로 녹화하며, 녹화 중에도 iPhone 18 Pro 물리 조리개(`f/1.48~f/4.0`)·광학 줌(`0.5x~8x`)·지속광 라이트(Torch)가 동작합니다.
+- 녹화 완료 후 `AVMutableVideoComposition(asset:applyingCIFiltersWithHandler:)` + `CIFilter` 파이프라인으로 선택한 필름 색감/그레인 + 선택적 **90s 캠코더 타임코드/날짜 오버레이**(`CamcorderOverlayRenderer`)를 입혀 사진첩에 저장합니다(`VideoFilmProcessor`).
+- `Resources/Info.plist`에 `NSMicrophoneUsageDescription` 추가.
+
+### 4. 🗂️ 필름 롤 · 밀착 인화지(Contact Sheet) 앨범 (`FilmRollSheet`)
+- 앱으로 찍은 사진/동영상의 썸네일과 촬영 스펙(렌즈·조리개·셔터·ISO·필터)을 앱 문서 디렉터리의 `FilmRollStore`(`RetroLeicaCam/photos`, `videos`, `thumbs`, `index.json`)에 자동 기록·보관합니다.
+- 뷰파인더 좌측 하단 썸네일 버튼을 탭하면 35mm 필름 퍼포레이션 감성의 밀착 인화지 그리드가 열립니다. ★ 베스트 컷 필터, 탭해서 크게 보기, 후편집(`PostEditorSheet`), 4컷 포토부스로 보내기, 삭제를 지원합니다.
+
+### 5. 📷 확장 필름 룩 17종 & 브랜드 UI 테마 10종 (`FilmLook` · `CameraBrandTheme`)
+| 브랜드 | 필름 룩 (`FilmLook`) | UI 테마 (`CameraBrandTheme`) |
+| --- | --- | --- |
+| **LEICA** | STD · VIV · CHR · MONO | 매트 블랙 바디 + 앰버/오렌지 LCD + 레드 닷 |
+| **CCD 2004** | CCD 2004 · SOFT GLOW · COOL | Y2K 실버-블루 LCD |
+| **CANON** | `캐논 웜`(화사한 피부톤·부드러운 하이라이트) · `캐논 IXY`(2000년대 캐논 디카) | 레드 링 포인트 + 화이트/실버 LCD 패널 |
+| **NIKON** | `니콘 클래식`(깊은 하늘 블루·묵직한 색) · `니콘 비비드`(선명한 그린·샤프) | 딥 차콜 + 옐로우 스트라이프 + 민트/그린 Info LCD |
+| **FUJIFILM** | `클래식 크롬`(에메랄드·실버) · `후지 X100`(청량한 시안·에메랄드 스냅) | 에메랄드-실버, X100 전용 실버 상판 + 에메랄드 필름창 |
+| **KODAK** | `코닥 골드 200`(골드 옐로우·따뜻한 필름) | 골드-옐로우 포인트 |
+| **HASSELBLAD 500C/M** | 6×6 중형 묵직한 계조·풍부한 암부·자연스러운 하이라이트 | 크롬 실버 베젤 + 1:1 정사각 웨스트레벨 파인더 가이드/배지 + 딥 그린·실버 |
+| **CONTAX T2** | 칼자이스 T* 선명한 콘트라스트·맑은 색감·미세한 90s 플래시 글로우 | 샴페인 티타늄 골드 바디 + 사파이어 블루 |
+| **POLAROID SX-70** | 따뜻한 빈티지 크림 하이라이트·소프트 콘트라스트·바랜 즉석필름 | 브라운 가죽 + 크롬 바디, 촬영/인화 시 즉석 화이트 하단 여백 프레임 자동 적용 |
+
+- `FilmLook.brandTheme` → `CameraBrandTheme` 매핑으로 **필름 룩을 바꾸면 라이브 카메라 UI(상단 LCD, 컨트롤 데크, 셔터/포인트 컬러, 뷰파인더 가이드)가 실시간으로 바뀝니다** (`ContentView`의 `RetroPalette` Environment 주입).
+- 라이브 카메라 바디 스위치(LEICA·CCD·CANON·NIKON·FUJI·KODAK·500C/M·CONTAX·SX-70)와 프리셋 휠, Q 메뉴에서 모든 룩을 선택할 수 있고, 후편집·4컷 포토부스·동영상 필터에도 동일하게 반영됩니다.
+- `RetroSettings`는 `canonPreset`, `nikonPreset`, `fujiPreset`, `captureMode`, `camcorderOverlayEnabled`, `polaroidFrameEnabled`를 추가로 저장하며 Codable로 왕복 직렬화됩니다.
+
+---
+
 ## 📁 프로젝트 구조
 
 ```
 projects/RetroLeicaCam/
 ├── project.yml                     # XcodeGen 프로젝트 정의 (앱 + 단위 테스트 타깃)
-├── Resources/Info.plist            # 카메라/사진 권한, 세로+가로 방향 지원
+├── Resources/Info.plist            # 카메라/사진/마이크 권한, 세로+가로 방향 지원
 ├── Sources/
 │   ├── RetroLeicaCamApp.swift      # @main SwiftUI 앱
-│   ├── Models.swift                # 순수 Foundation 로직(필터 파라미터·컬러 매트릭스·크롭·EV·프레임/날짜 메타데이터·레벨 계산)
-│   ├── RetroFilterEngine.swift     # CoreImage/Metal 실시간·고화질 렌더링 파이프라인 (3D LUT, 블룸, 할레이션, 비네팅, 그레인)
-│   ├── RetroOverlayRenderer.swift  # 라이카 하단 워터마크 프레임 · CCD LED 도트 날짜 스탬프 렌더러
-│   ├── CameraManager.swift         # AVFoundation 세션·프리뷰·촬영·저장·AF/AE·회전 동기화·타이머·하드웨어 제어
+│   ├── Models.swift                # 순수 Foundation 로직(필터·FilmLook·CameraBrandTheme·블렌딩·EXIF·인화/4컷/폴라로이드 레이아웃·FilmRollStore 등)
+│   ├── RetroFilterEngine.swift     # CoreImage/Metal 실시간·고화질 렌더링 파이프라인 (3D LUT, 블룸, 할레이션, 비네팅, 그레인, 강도 블렌딩)
+│   ├── RetroOverlayRenderer.swift  # 라이카 워터마크 · CCD 날짜 스탬프 · 갤러리 인화 프레임 · 폴라로이드 즉석 프레임 · 4컷 포토부스 · 90s 캠코더 오버레이 렌더러
+│   ├── CameraManager.swift         # AVFoundation 세션·프리뷰·촬영·저장·AF/AE·회전 동기화·타이머·하드웨어 제어·캠코더 녹화·필름 롤 자동 기록
 │   ├── PhysicalApertureBridge.swift # iOS 27 물리 가변 조리개 Objective-C 런타임 셀렉터/KVC 브리지
-│   ├── ContentView.swift           # DSLR 스타일 가로·세로 반응형 UI
+│   ├── PhotoMetadataLoader.swift   # ImageIO EXIF(초점거리·조리개·셔터·ISO·촬영일시) 리더
+│   ├── VideoFilmProcessor.swift    # 녹화 영상 필름 색감·그레인·90s 오버레이 후처리(최대 해상도로 필터 합성)
+│   ├── ContentView.swift           # DSLR 스타일 가로·세로 반응형 UI + 브랜드 적응형 테마(RetroPalette) + PHOTO/VIDEO 토글/뷰파인더 오버레이
+│   ├── FilmLookPicker.swift        # FilmLook 선택 칩 스트립 · 0~100% 강도 슬라이더 공통 UI
+│   ├── PostEditorSheet.swift       # 앨범 사진 불러와 필름 강도·EXIF 편집·라이카 인화 프레임 저장
+│   ├── PhotoBoothSheet.swift       # 4컷 포토부스 (2×2 · 1×4 스트립)
+│   ├── FilmRollSheet.swift         # 필름 롤 · 밀착 인화지(Contact Sheet) · ★ 베스트 필터 · 후편집/4컷/삭제
 │   └── GalleryImportView.swift     # PhotosPicker 갤러리 가져오기 + 필터/프레임 적용·저장
 ├── Tests/
-│   └── RetroLeicaCamTests.swift    # 단위 테스트 40개 (필터 픽셀 변환, 크롭, 프레임/스탬프 레이아웃, EV, 회전/포커스 매핑, 물리 조리개·광학 줌·수동 노출·해상도·히스토그램 등)
+│   └── RetroLeicaCamTests.swift    # 단위 테스트 51개 (기존 40 + FilmLook/캐논·니콘 특성, 강도 블렌딩, EXIF, 인화/폴라로이드/4컷 레이아웃, 캠코더 타임코드/레시피, 브랜드 테마, FilmRollStore)
 └── .github/workflows/build-ios.yml # GitHub Actions 미서명 .ipa 빌드 워크플로
 ```
 
@@ -83,7 +129,18 @@ xcodebuild test -project RetroLeicaCam.xcodeproj -scheme RetroLeicaCam \
 ```
 
 ### Linux Swift 6.1 순수 로직 하네스 (이 저장소 밖 로컬 하네스로 수행)
-이 개발 환경(Linux)에서는 `Models.swift`와 `Tests/RetroLeicaCamTests.swift`를 Swift 6.1 `-swift-version 5`로 컴파일해 **40개 테스트 전부 통과**를 확인했습니다. SwiftUI/AVFoundation/CoreImage 파일은 `swiftc -parse` 문법 검사를 통과했고, iOS 전용 파일(`PhysicalApertureBridge`, `RetroOverlayRenderer`, `RetroFilterEngine`, `CameraManager`)은 스텁 모듈 기반 타입 체크도 통과했습니다.
+이 개발 환경(Linux)에서는 `Models.swift`와 `Tests/RetroLeicaCamTests.swift`를 Swift 6.1 `-swift-version 5`로 컴파일해 **51개 테스트 전부 통과**를 확인했습니다. SwiftUI/AVFoundation/CoreImage 파일은 `swiftc -parse` 문법 검사를 통과했고, iOS 전용 파일(`PhysicalApertureBridge`, `RetroOverlayRenderer`, `RetroFilterEngine`, `PhotoMetadataLoader`, `VideoFilmProcessor`, `CameraManager`)은 스텁 모듈 기반 타입 체크(`IOS_TYPECHECK_OK`)도 통과했습니다. SwiftUI 시트(`PostEditorSheet`, `PhotoBoothSheet`, `FilmRollSheet`, `ContentView`)는 `swiftc -parse`까지만 검증했습니다.
+
+신규 테스트 핵심:
+- **FilmLook 카탈로그(17종)·브랜드 테마 매핑**과 모든 룩의 `apply(filmLook:)` 연동
+- **캐논(캐논 웜·IXY) / 니콘(클래식·비비드) / 후지(클래식 크롬·X100) / 코닥 골드 200 / 하셀블라드 500C/M / 콘탁스 T2 / 폴라로이드 SX-70** 파라미터 특성(따뜻함·차가움·채도·콘트라스트·글로우·바랜 톤)
+- **필터 강도 0~100% 블렌딩**(0% 원본, 100% 필터, 중간 선형 보간, 모노크롬 부분 적용)
+- **EXIF 메타데이터** 포맷·파싱·병합·Codable
+- **라이카 갤러리 인화 프레임**(화이트/매트 블랙) 및 **폴라로이드 즉석 프레임** 레이아웃·경계·비겹침
+- **4컷 포토부스 2×2 · 1×4** 셀 좌표/겹침/순서/푸터 영역
+- **캠코더 타임코드(`REC 00:00`)**·90s 오버레이 날짜/시각 포맷·동영상 후처리 레시피
+- **CameraBrandTheme 10종**(색상/플래그/실시간 설정 연동) 및 신규 바디 LCD 판독값
+- **FilmRollStore** 저장·썸네일·동영상·재오픈 복원·★ 베스트 필터·삭제·파일 정리
 
 단위 테스트가 검증하는 핵심:
 - **필터 픽셀 변환**: STD(중립 회색 균형), VIV(채도/선명도 상승), CHR(깊은 암부·낮은 채도·필름 톤), MONO(모든 채널 일치·고대비), CCD 2004(시안/그린 섀도·따뜻한 하이라이트), SOFT GLOW(강한 블룸·할레이션·하이라이트 리프트), COOL(쿨톤/블루 시프트)
@@ -109,7 +166,8 @@ xcodebuild test -project RetroLeicaCam.xcodeproj -scheme RetroLeicaCam \
 ---
 
 ## ⚠️ 알려진 제한
-- 이 개발 환경에는 macOS/Xcode와 실기기가 없어 **Xcode 실빌드·실기기 카메라 동작은 미검증**입니다. CoreImage 필터의 실제 색감/블룸 정도, 카메라 권한 흐름, 플래시·AF 하드웨어 동작은 CI/실기기에서 최종 확인이 필요합니다.
+- 이 개발 환경에는 macOS/Xcode와 실기기가 없어 **Xcode 실빌드·실기기 카메라/마이크/사진첩 동작·동영상 후처리(내보내기)는 미검증**입니다. CoreImage 필터의 실제 색감, 카메라 권한 흐름, 플래시·AF·캠코더 녹화/내보내기, SwiftUI 시트 레이아웃은 CI/실기기에서 최종 확인이 필요합니다.
+- iOS 전용 파일 중 SwiftUI 시트(`PostEditorSheet`, `PhotoBoothSheet`, `FilmRollSheet`, `ContentView`, `GalleryImportView`, `FilmLookPicker`)는 Linux 하네스에서 `swiftc -parse`까지만 검증했습니다.
 - iOS 27 전용 물리 조리개 API는 런타임 셀렉터/KVC 브리지로만 접근하므로 Xcode SDK 버전과 무관하게 빌드되지만, 실제 물리 조리개 동작은 iPhone 18 Pro(iOS 27+) 실기기에서만 검증할 수 있습니다. 미지원 기기에서는 `SIM` 소프트웨어 보케로 동작합니다.
 - 상단 LCD의 셔터스피드/조리개/ISO는 실시간 센서 판독(`device.iso`, `device.exposureDuration`)이 들어오기 전까지 **시뮬레이션 값**(`FakeExposureMeter`)으로 표시됩니다. EV 보정은 실제 `exposureTargetBias`와 필터 이득에 모두 반영됩니다.
 - 라이카 프레임라인은 뷰파인더 오버레이(저장본 미포함), 하단 워터마크 프레임과 CCD 날짜 스탬프는 저장본에 각인됩니다.

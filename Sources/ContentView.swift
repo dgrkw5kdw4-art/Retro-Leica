@@ -132,7 +132,7 @@ struct ContentView: View {
     // 세로: 상단 LCD 바 → 광학 뷰파인더 → 하단 물리 다이얼 컨트롤 데크
     private func portraitLayout(size: CGSize) -> some View {
         let lcdHeight: CGFloat = 56
-        let deckHeight: CGFloat = 306
+        let deckHeight: CGFloat = 372
         let viewfinderHeight = max(170, size.height - lcdHeight - deckHeight - 24)
         return VStack(spacing: 6) {
             DslrTopLCDBarView(camera: camera, isGuideEnabled: $isGuideEnabled, showCheatSheet: $showCheatSheet)
@@ -190,7 +190,11 @@ struct DslrTopLCDBarView: View {
 
     var body: some View {
         let settings = camera.settings
-        let readout = FakeExposureMeter.readout(for: settings)
+        let readout = FakeExposureMeter.readout(
+            for: settings,
+            liveExposure: camera.liveExposure,
+            physicalApertureSupported: camera.physicalApertureSupported
+        )
         let accent = settings.bodyMode == .leica ? RetroTheme.leicaRed : RetroTheme.amber
 
         VStack(alignment: .leading, spacing: 3) {
@@ -204,16 +208,30 @@ struct DslrTopLCDBarView: View {
                         .foregroundColor(RetroTheme.lcdBright)
                         .lineLimit(1)
                 }
-                Text(readout.filterText + (settings.bodyMode == .leica ? " · \(settings.focalLength.label)" : ""))
+                Text(readout.filterText + (settings.bodyMode == .leica ? " · \(readout.focalText)" : ""))
                     .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
                     .foregroundColor(RetroTheme.lcdAmber)
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
                 Spacer(minLength: 2)
+                if settings.exposureMode == .manual {
+                    Text("M")
+                        .font(.system(size: 9, weight: .black, design: .monospaced))
+                        .foregroundColor(RetroTheme.bodyBlack)
+                        .padding(.horizontal, 4)
+                        .padding(.vertical, 1)
+                        .background(RoundedRectangle(cornerRadius: 2).fill(RetroTheme.lcdAmber))
+                }
+                Text(settings.photoResolution.shortTitle)
+                    .font(.system(size: 8.5, weight: .bold, design: .monospaced))
+                    .foregroundColor(RetroTheme.lcdDim)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
                 Text(readout.evText)
                     .font(.system(size: 10.5, weight: .bold, design: .monospaced))
                     .foregroundColor(abs(settings.exposureEV) > 0.001 ? RetroTheme.lcdAmber : RetroTheme.lcdDim)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.75)
                 HStack(spacing: 5) {
                     lcdStatusIcon(
                         systemName: settings.timer == .off ? "timer" : "timer.circle.fill",
@@ -434,6 +452,19 @@ struct ViewfinderContainer: View {
                             if settings.bodyMode == .ccd && settings.ccdDateStampEnabled {
                                 DateStampPreviewView(settings: settings, size: size)
                             }
+                            // 실시간 노출 히스토그램 (32빈 · 토글 가능)
+                            if settings.histogramEnabled {
+                                VStack {
+                                    HStack {
+                                        Spacer()
+                                        HistogramMiniView(histogram: camera.histogram)
+                                    }
+                                    Spacer()
+                                }
+                                .padding(8)
+                                .padding(.top, isGuideEnabled ? 46 : 0)
+                                .allowsHitTesting(false)
+                            }
                             if let remaining = camera.countdownRemaining {
                                 CountdownOverlayView(remaining: remaining)
                             }
@@ -479,6 +510,21 @@ struct ViewfinderContainer: View {
                         .stroke(Color(hex: 0x2B2C30), lineWidth: 1.5)
                 )
                 .position(x: container.width / 2, y: container.height / 2)
+
+                // 멀티 렌즈 광학 줌 전환 (0.5x · 1x · 2x · 4x · 8x) — 탭 투 포커스 레이어 위에 놓아 탭이 버튼에 전달되게 한다.
+                VStack {
+                    Spacer()
+                    ZoomSelectorView(
+                        selected: Binding(
+                            get: { camera.settings.zoomLevel },
+                            set: { camera.settings.zoomLevel = $0 }
+                        ),
+                        available: camera.availableZoomLevels
+                    )
+                    .padding(.bottom, zoomBarBottomPadding(size: fitted, settings: settings))
+                }
+                .frame(width: fitted.width, height: fitted.height)
+                .position(x: container.width / 2, y: container.height / 2)
             }
         }
         .background(Color(hex: 0x070708))
@@ -509,6 +555,13 @@ struct ViewfinderContainer: View {
         return size.height * 0.115
     }
 
+    private func zoomBarBottomPadding(size: CGSize, settings: RetroSettings) -> CGFloat {
+        if settings.bodyMode == .leica && settings.leicaWatermarkEnabled {
+            return max(28, size.width * 0.115) + 6
+        }
+        return max(34, size.height * 0.10)
+    }
+
     @ViewBuilder
     private func placeholderView(size: CGSize) -> some View {
         ZStack {
@@ -532,7 +585,7 @@ struct ViewfinderContainer: View {
                 .fill(settings.bodyMode == .leica ? RetroTheme.leicaRed : RetroTheme.amber)
                 .frame(width: 5, height: 5)
             Text(settings.bodyMode == .leica
-                 ? "LEICA M · \(settings.leicaPreset.rawValue) \(settings.focalLength.label)"
+                 ? "LEICA M · \(settings.leicaPreset.rawValue) \(settings.zoomLevel.focalLabel)"
                  : "CCD 2004 · \(settings.ccdPreset.displayTitle)")
                 .font(.system(size: 8.5, weight: .bold, design: .monospaced))
                 .tracking(0.4)
@@ -876,8 +929,17 @@ struct ControlDeckView: View {
                     )
                 )
 
+                // 2.4) iPhone 18 Pro 물리 가변 조리개 (AUTO / f/1.48 / f/1.8 / f/2.8 / f/4.0)
+                PhysicalApertureSelectorView(
+                    aperture: $camera.settings.physicalAperture,
+                    isPhysicalSupported: camera.physicalApertureSupported
+                )
+
                 // 2.5) 아웃포커싱 F값 선택 (OFF / F1.4 / F2.0 / F2.8 / F4.0 / F8.0)
                 ApertureSelectorView(aperture: $camera.settings.apertureBlur)
+
+                // 2.6) 수동 노출(AUTO/M · 셔터스피드 · ISO) · 해상도(12/24/48MP) · 히스토그램 토글
+                HardwareExposureStripView(camera: camera)
 
                 // 3) 모드/필름 프리셋 휠
                 PresetWheelView(settings: $camera.settings)
@@ -1323,6 +1385,8 @@ struct QuickMenuGridView: View {
                     .font(.system(size: 9, weight: .bold, design: .monospaced))
                     .tracking(1.2)
                     .foregroundColor(RetroTheme.amber)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
                 Spacer()
                 Button(action: onClose) {
                     Image(systemName: "xmark")
@@ -1430,6 +1494,38 @@ struct QuickMenuGridView: View {
                 ) {
                     camera.settings.leicaGridEnabled.toggle()
                 }
+                QuickTile(
+                    title: "물리F",
+                    value: settings.physicalAperture.shortTitle,
+                    systemName: "camera.aperture",
+                    isActive: settings.physicalAperture != .auto
+                ) {
+                    camera.settings.physicalAperture = camera.settings.physicalAperture.next
+                }
+                QuickTile(
+                    title: "수동노출",
+                    value: settings.exposureMode.lcdText,
+                    systemName: "dial.medium",
+                    isActive: settings.exposureMode == .manual
+                ) {
+                    camera.settings.exposureMode = camera.settings.exposureMode.next
+                }
+                QuickTile(
+                    title: "해상도",
+                    value: settings.photoResolution.shortTitle,
+                    systemName: "camera.metering.center.weighted",
+                    isActive: settings.photoResolution != .mp12
+                ) {
+                    camera.settings.photoResolution = settings.photoResolution.nextClamped(maxMegapixels: camera.maxPhotoMegapixels)
+                }
+                QuickTile(
+                    title: "히스토그램",
+                    value: settings.histogramEnabled ? "ON" : "OFF",
+                    systemName: "chart.bar.fill",
+                    isActive: settings.histogramEnabled
+                ) {
+                    camera.settings.histogramEnabled.toggle()
+                }
             }
         }
         .padding(10)
@@ -1494,6 +1590,297 @@ struct QuickTile: View {
     }
 }
 
+// MARK: - iPhone 18 Pro Physical Aperture Selector (AUTO / f1.48 / f1.8 / f2.8 / f4.0)
+
+/// 실제 물리 가변 조리개 선택 바. 지원 렌즈에서는 iOS 27 런타임 브리지로 물리 조리개를 움직이고,
+/// 미지원 렌즈/기기에서는 같은 F값의 소프트웨어 보케(SIM)로 자동 폴백한다.
+struct PhysicalApertureSelectorView: View {
+    @Binding var aperture: PhysicalAperture
+    let isPhysicalSupported: Bool
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Text("PHYS")
+                .font(.system(size: 7.5, weight: .black, design: .monospaced))
+                .tracking(0.4)
+                .foregroundColor(aperture == .auto ? RetroTheme.textDim : (isPhysicalSupported ? RetroTheme.amber : RetroTheme.leicaRed))
+            ForEach(PhysicalAperture.allCases) { item in
+                Button {
+                    aperture = item
+                } label: {
+                    Text(item.shortTitle)
+                        .font(.system(size: 8.5, weight: .heavy, design: .monospaced))
+                        .foregroundColor(aperture == item ? RetroTheme.bodyBlack : RetroTheme.lcdBright)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.65)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 4)
+                        .background(
+                            RoundedRectangle(cornerRadius: 4)
+                                .fill(aperture == item ? RetroTheme.amber : Color(hex: 0x1B1C1F))
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 4)
+                                .stroke(RetroTheme.amber.opacity(aperture == item ? 0.0 : 0.4), lineWidth: 0.8)
+                        )
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("물리 조리개 \(item.displayTitle)")
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background(
+            RoundedRectangle(cornerRadius: 6)
+                .fill(Color(hex: 0x0E0F11))
+                .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color(hex: 0x2E3034), lineWidth: 1))
+        )
+    }
+}
+
+// MARK: - Hardware Exposure Strip (Manual M · Shutter · ISO · Resolution · Histogram)
+
+struct HardwareExposureStripView: View {
+    @ObservedObject var camera: CameraManager
+
+    var body: some View {
+        let settings = camera.settings
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 5) {
+                // AUTO / M 토글
+                Button {
+                    camera.settings.exposureMode = camera.settings.exposureMode.next
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                } label: {
+                    Text(settings.exposureMode.lcdText)
+                        .font(.system(size: 9, weight: .black, design: .monospaced))
+                        .foregroundColor(settings.exposureMode == .manual ? RetroTheme.bodyBlack : RetroTheme.lcdBright)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 5)
+                        .background(
+                            RoundedRectangle(cornerRadius: 4)
+                                .fill(settings.exposureMode == .manual ? RetroTheme.amber : Color(hex: 0x1B1C1F))
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 4)
+                                .stroke(RetroTheme.amber.opacity(settings.exposureMode == .manual ? 0.0 : 0.45), lineWidth: 0.8)
+                        )
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("노출 모드 \(settings.exposureMode.displayTitle)")
+
+                if settings.exposureMode == .manual {
+                    StepperChip(
+                        title: "SHUTTER",
+                        value: ManualExposure.shutterLabel(settings.manualShutterSeconds),
+                        accent: RetroTheme.amber,
+                        onDecrement: {
+                            camera.settings.manualShutterSeconds = ManualExposure.steppedShutter(camera.settings.manualShutterSeconds, by: -1)
+                        },
+                        onIncrement: {
+                            camera.settings.manualShutterSeconds = ManualExposure.steppedShutter(camera.settings.manualShutterSeconds, by: 1)
+                        }
+                    )
+                    StepperChip(
+                        title: "ISO",
+                        value: "\(Int(settings.manualISO))",
+                        accent: RetroTheme.amber,
+                        onDecrement: {
+                            camera.settings.manualISO = ManualExposure.steppedISO(camera.settings.manualISO, by: -1)
+                        },
+                        onIncrement: {
+                            camera.settings.manualISO = ManualExposure.steppedISO(camera.settings.manualISO, by: 1)
+                        }
+                    )
+                } else {
+                    Button {
+                        camera.settings.exposureMode = .manual
+                    } label: {
+                        Text("LIVE \(ManualExposure.shutterLabel(camera.liveExposure?.shutterSeconds ?? 1.0 / 125.0)) · \(ManualExposure.isoLabel(camera.liveExposure?.iso ?? 200))")
+                            .font(.system(size: 8.5, weight: .bold, design: .monospaced))
+                            .foregroundColor(RetroTheme.textDim)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 5)
+                            .background(RoundedRectangle(cornerRadius: 4).fill(Color(hex: 0x1B1C1F)))
+                            .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color(hex: 0x2E3034), lineWidth: 0.8))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("수동 노출로 전환")
+                }
+
+                // 해상도 (12MP / 24MP / 48MP, 지원 범위 내 클램프 순환)
+                Button {
+                    camera.settings.photoResolution = settings.photoResolution.nextClamped(maxMegapixels: camera.maxPhotoMegapixels)
+                } label: {
+                    VStack(spacing: 0) {
+                        Text("RES")
+                            .font(.system(size: 6.5, weight: .bold, design: .monospaced))
+                            .foregroundColor(RetroTheme.textDim)
+                        Text(settings.photoResolution.shortTitle)
+                            .font(.system(size: 9, weight: .heavy, design: .monospaced))
+                            .foregroundColor(settings.photoResolution == .mp12 ? RetroTheme.lcdBright : RetroTheme.amber)
+                    }
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2.5)
+                    .background(RoundedRectangle(cornerRadius: 4).fill(Color(hex: 0x1B1C1F)))
+                    .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color(hex: 0x2E3034), lineWidth: 0.8))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("촬영 해상도 \(settings.photoResolution.shortTitle)")
+
+                // 히스토그램 토글
+                Button {
+                    camera.settings.histogramEnabled.toggle()
+                } label: {
+                    HStack(spacing: 3) {
+                        Image(systemName: "chart.bar.fill")
+                            .font(.system(size: 8, weight: .bold))
+                        Text("HIST")
+                            .font(.system(size: 8.5, weight: .heavy, design: .monospaced))
+                    }
+                    .foregroundColor(settings.histogramEnabled ? RetroTheme.bodyBlack : RetroTheme.lcdBright)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 5)
+                    .background(
+                        RoundedRectangle(cornerRadius: 4)
+                            .fill(settings.histogramEnabled ? RetroTheme.amber : Color(hex: 0x1B1C1F))
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 4)
+                            .stroke(RetroTheme.amber.opacity(settings.histogramEnabled ? 0.0 : 0.45), lineWidth: 0.8)
+                    )
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(settings.histogramEnabled ? "히스토그램 끄기" : "히스토그램 켜기")
+            }
+            .padding(.horizontal, 2)
+            .padding(.vertical, 1)
+        }
+    }
+}
+
+struct StepperChip: View {
+    let title: String
+    let value: String
+    let accent: Color
+    let onDecrement: () -> Void
+    let onIncrement: () -> Void
+
+    var body: some View {
+        HStack(spacing: 3) {
+            Button(action: onDecrement) {
+                Text("−")
+                    .font(.system(size: 11, weight: .black, design: .monospaced))
+                    .foregroundColor(RetroTheme.lcdBright)
+                    .frame(width: 18, height: 22)
+                    .background(RoundedRectangle(cornerRadius: 3).fill(Color(hex: 0x24262A)))
+            }
+            .buttonStyle(.plain)
+            VStack(spacing: 0) {
+                Text(title)
+                    .font(.system(size: 6.5, weight: .bold, design: .monospaced))
+                    .foregroundColor(RetroTheme.textDim)
+                Text(value)
+                    .font(.system(size: 9, weight: .heavy, design: .monospaced))
+                    .foregroundColor(accent)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            }
+            .frame(minWidth: 44)
+            Button(action: onIncrement) {
+                Text("+")
+                    .font(.system(size: 11, weight: .black, design: .monospaced))
+                    .foregroundColor(RetroTheme.lcdBright)
+                    .frame(width: 18, height: 22)
+                    .background(RoundedRectangle(cornerRadius: 3).fill(Color(hex: 0x24262A)))
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 3)
+        .padding(.vertical, 2)
+        .background(RoundedRectangle(cornerRadius: 4).fill(Color(hex: 0x1B1C1F)))
+        .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color(hex: 0x2E3034), lineWidth: 0.8))
+    }
+}
+
+// MARK: - Viewfinder Zoom Selector (0.5x · 1x · 2x · 4x · 8x)
+
+struct ZoomSelectorView: View {
+    @Binding var selected: OpticalZoomLevel
+    let available: [OpticalZoomLevel]
+
+    var body: some View {
+        HStack(spacing: 3) {
+            ForEach(OpticalZoomLevel.allCases) { level in
+                let isAvailable = available.contains(level)
+                Button {
+                    guard isAvailable else { return }
+                    selected = level
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                } label: {
+                    VStack(spacing: 0) {
+                        Text(level.rawValue)
+                            .font(.system(size: 10, weight: selected == level ? .black : .bold, design: .monospaced))
+                        Text(level.focalLabel)
+                            .font(.system(size: 6.5, weight: .semibold, design: .monospaced))
+                            .opacity(0.85)
+                    }
+                    .foregroundColor(
+                        selected == level
+                            ? RetroTheme.bodyBlack
+                            : (isAvailable ? RetroTheme.lcdBright : RetroTheme.textDim.opacity(0.45))
+                    )
+                    .frame(width: 42, height: 28)
+                    .background(
+                        RoundedRectangle(cornerRadius: 14)
+                            .fill(selected == level ? RetroTheme.amber : Color.black.opacity(0.55))
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14)
+                            .stroke(RetroTheme.amber.opacity(selected == level ? 0.0 : 0.4), lineWidth: 0.8)
+                    )
+                }
+                .buttonStyle(.plain)
+                .disabled(!isAvailable)
+                .accessibilityLabel("\(level.rawValue) 광학 줌 \(level.focalLabel)")
+            }
+        }
+        .padding(3)
+        .background(RoundedRectangle(cornerRadius: 17).fill(Color.black.opacity(0.42)))
+    }
+}
+
+// MARK: - Mini Exposure Histogram (32-bin luminance)
+
+struct HistogramMiniView: View {
+    let histogram: LuminanceHistogram?
+
+    var body: some View {
+        let heights = histogram?.displayHeights ?? [Double](repeating: 0, count: LuminanceHistogram.binCount)
+        ZStack {
+            RoundedRectangle(cornerRadius: 4).fill(Color.black.opacity(0.5))
+            GeometryReader { geo in
+                let count = max(1, heights.count)
+                let gap: CGFloat = 0.6
+                let barWidth = max(0.5, (geo.size.width - CGFloat(count - 1) * gap) / CGFloat(count))
+                HStack(alignment: .bottom, spacing: gap) {
+                    ForEach(0..<heights.count, id: \.self) { index in
+                        let value = CGFloat(min(1.0, max(0.0, heights[index])))
+                        Rectangle()
+                            .fill(RetroTheme.amber.opacity(0.88))
+                            .frame(width: barWidth, height: max(1, value * (geo.size.height - 4)))
+                    }
+                }
+                .frame(width: geo.size.width, height: geo.size.height, alignment: .bottom)
+                .padding(.horizontal, 1)
+                .padding(.vertical, 2)
+            }
+        }
+        .frame(width: 92, height: 32)
+        .overlay(RoundedRectangle(cornerRadius: 4).stroke(RetroTheme.amber.opacity(0.35), lineWidth: 0.7))
+    }
+}
+
 // MARK: - Aperture (Simulated Out-of-Focus F Value) Selector
 
 /// OFF / F1.4 / F2.0 / F2.8 / F4.0 / F8.0 — 원터치 아웃포커싱 F값 선택 바
@@ -1502,6 +1889,10 @@ struct ApertureSelectorView: View {
 
     var body: some View {
         HStack(spacing: 4) {
+            Text("SIM")
+                .font(.system(size: 7.5, weight: .black, design: .monospaced))
+                .tracking(0.4)
+                .foregroundColor(aperture == .off ? RetroTheme.textDim : RetroTheme.amber)
             Image(systemName: "camera.aperture")
                 .font(.system(size: 9, weight: .bold))
                 .foregroundColor(aperture == .off ? RetroTheme.textDim : RetroTheme.amber)

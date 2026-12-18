@@ -365,6 +365,455 @@ public enum CameraPosition: String, CaseIterable, Codable {
     case front
 }
 
+// MARK: - iPhone 18 Pro Hardware: Variable Physical Aperture
+
+/// iPhone 18 Pro 48MP Fusion Main(24mm)의 6날 물리 가변 조리개 스톱.
+/// `AUTO`는 기존 자동 노출/조리개, 나머지는 실제 물리 조리개 선택값이다.
+public enum PhysicalAperture: String, CaseIterable, Identifiable, Codable {
+    case auto = "AUTO"
+    case f148 = "1.48"
+    case f180 = "1.8"
+    case f280 = "2.8"
+    case f400 = "4.0"
+
+    public var id: String { rawValue }
+
+    /// iPhone 18 Pro 하드웨어가 지원하는 실제 조리개 스톱 (AUTO 제외)
+    public static var iPhone18ProStops: [PhysicalAperture] { [.f148, .f180, .f280, .f400] }
+
+    public var fNumber: Double? {
+        switch self {
+        case .auto: return nil
+        case .f148: return 1.48
+        case .f180: return 1.8
+        case .f280: return 2.8
+        case .f400: return 4.0
+        }
+    }
+
+    public var isAuto: Bool { self == .auto }
+
+    /// 상단 LCD/칩 표기 (예: "f/1.48")
+    public var lcdText: String {
+        switch self {
+        case .auto: return "AUTO"
+        case .f148: return "f/1.48"
+        case .f180: return "f/1.8"
+        case .f280: return "f/2.8"
+        case .f400: return "f/4.0"
+        }
+    }
+
+    public var shortTitle: String { lcdText }
+
+    /// 워터마크/메타데이터용 표기 (예: "f/1.48")
+    public var apertureLabel: String { lcdText }
+
+    public var displayTitle: String {
+        switch self {
+        case .auto: return "AUTO (자동 조리개)"
+        case .f148: return "f/1.48 (18 Pro 최대 개방)"
+        case .f180: return "f/1.8"
+        case .f280: return "f/2.8"
+        case .f400: return "f/4.0"
+        }
+    }
+
+    /// 물리 조리개를 지원하지 않는 렌즈/기기에서 사용할 소프트웨어 보케 폴백.
+    public var suggestedBokehFallback: ApertureBlur {
+        switch self {
+        case .auto: return .off
+        case .f148: return .f14
+        case .f180: return .f20
+        case .f280: return .f28
+        case .f400: return .f40
+        }
+    }
+
+    public var next: PhysicalAperture {
+        let all = PhysicalAperture.allCases
+        guard let index = all.firstIndex(of: self) else { return .auto }
+        return all[(index + 1) % all.count]
+    }
+
+    /// KVC로 받은 실수 스톱 목록에서 하드웨어 스톱과 일치하는 항목만 골라낸다.
+    public static func matching(fNumbers: [Double], tolerance: Double = 0.03) -> [PhysicalAperture] {
+        iPhone18ProStops.filter { stop in
+            guard let f = stop.fNumber else { return false }
+            return fNumbers.contains { abs($0 - f) <= tolerance }
+        }
+    }
+}
+
+// MARK: - Optical Zoom (Multi-Lens: 0.5x ~ 8x)
+
+/// iPhone 18 Pro 멀티 렌즈(Ultra Wide 13mm ~ Telephoto 200mm) 광학 줌 단계.
+public enum OpticalZoomLevel: String, CaseIterable, Identifiable, Codable {
+    case x05 = "0.5x"
+    case x1 = "1x"
+    case x2 = "2x"
+    case x4 = "4x"
+    case x8 = "8x"
+
+    public var id: String { rawValue }
+
+    /// 가상 멀티카메라 `videoZoomFactor` 기준 배율 (1x = 24mm 메인)
+    public var zoomFactor: Double {
+        switch self {
+        case .x05: return 0.5
+        case .x1: return 1.0
+        case .x2: return 2.0
+        case .x4: return 4.0
+        case .x8: return 8.0
+        }
+    }
+
+    /// 실제 광학 초점거리 (13mm Ultra Wide · 24mm Main · 48mm · 100mm Tele · 200mm)
+    public var focalLengthMM: Int {
+        switch self {
+        case .x05: return 13
+        case .x1: return 24
+        case .x2: return 48
+        case .x4: return 100
+        case .x8: return 200
+        }
+    }
+
+    public var focalLabel: String { "\(focalLengthMM)mm" }
+
+    public var lensName: String {
+        switch self {
+        case .x05: return "ULTRA WIDE 13 f/2.2"
+        case .x1: return "FUSION MAIN 24 f/1.48"
+        case .x2: return "FUSION MAIN 48 f/1.48"
+        case .x4: return "TELEPHOTO 100 f/2.8"
+        case .x8: return "TELEPHOTO 200 f/2.8"
+        }
+    }
+
+    /// 기본(물리 조리개 AUTO) 렌즈 밝기 표기
+    public var defaultApertureLabel: String {
+        switch self {
+        case .x05: return "f/2.2"
+        case .x1, .x2: return "f/1.48"
+        case .x4, .x8: return "f/2.8"
+        }
+    }
+
+    public var usesUltraWide: Bool { self == .x05 }
+    public var usesTelephoto: Bool { self == .x4 || self == .x8 }
+    /// 물리 가변 조리개는 24mm Fusion Main 렌즈(1x)에서만 지원된다.
+    public var supportsPhysicalVariableAperture: Bool { self == .x1 }
+
+    public var next: OpticalZoomLevel {
+        let all = OpticalZoomLevel.allCases
+        guard let index = all.firstIndex(of: self) else { return .x1 }
+        return all[(index + 1) % all.count]
+    }
+
+    public static func nearest(toZoomFactor factor: Double) -> OpticalZoomLevel {
+        allCases.min(by: { abs($0.zoomFactor - factor) < abs($1.zoomFactor - factor) }) ?? .x1
+    }
+
+    /// 기기의 min/max 배율 범위에서 선택 가능한 광학 줌 단계
+    public static func availableLevels(minZoom: Double, maxZoom: Double) -> [OpticalZoomLevel] {
+        allCases.filter { $0.zoomFactor >= minZoom - 0.001 && $0.zoomFactor <= maxZoom + 0.001 }
+    }
+}
+
+public enum OpticalZoomMapping {
+    /// 목표 배율을 기기 범위로 클램프하고, 가상 멀티카메라의 광학 전환 지점
+    /// (`virtualDeviceSwitchOverVideoZoomFactors`)에 12% 이내로 가까우면 그 지점으로 스냅해
+    /// 화질 손실 없는 광학 전환을 유도한다.
+    public static func resolvedZoomFactor(
+        for level: OpticalZoomLevel,
+        switchOverFactors: [Double],
+        minZoom: Double,
+        maxZoom: Double
+    ) -> Double {
+        let clamped = min(maxZoom, max(minZoom, level.zoomFactor))
+        guard clamped > 1.0, !switchOverFactors.isEmpty else { return clamped }
+        let nearest = switchOverFactors.min(by: { abs($0 - clamped) < abs($1 - clamped) }) ?? clamped
+        if abs(nearest - clamped) <= clamped * 0.12 {
+            return min(maxZoom, max(minZoom, nearest))
+        }
+        return clamped
+    }
+}
+
+// MARK: - Manual Exposure (Shutter Speed / ISO)
+
+public enum ExposureControlMode: String, CaseIterable, Identifiable, Codable {
+    case auto = "AUTO"
+    case manual = "M"
+
+    public var id: String { rawValue }
+    public var displayTitle: String { self == .auto ? "AUTO" : "MANUAL" }
+    public var lcdText: String { rawValue }
+    public var next: ExposureControlMode { self == .auto ? .manual : .auto }
+}
+
+/// 수동 셔터스피드(1/4000s ~ 1/2s)와 ISO(50 ~ 3200) 스톱·클램프·표기 계산.
+public enum ManualExposure {
+    public static let minimumShutterSeconds: Double = 1.0 / 4000.0
+    public static let maximumShutterSeconds: Double = 1.0 / 2.0
+    public static let minimumISO: Double = 50
+    public static let maximumISO: Double = 3200
+
+    /// 빠른 셔터 → 느린 셔터 순 (1/4000s ... 1/2s)
+    public static let shutterStops: [Double] = [
+        1.0 / 4000.0, 1.0 / 2000.0, 1.0 / 1000.0, 1.0 / 500.0, 1.0 / 250.0, 1.0 / 125.0,
+        1.0 / 60.0, 1.0 / 30.0, 1.0 / 15.0, 1.0 / 8.0, 1.0 / 4.0, 1.0 / 2.0
+    ]
+
+    /// ISO 50 → 3200 (1/3 스톱)
+    public static let isoStops: [Double] = [
+        50, 64, 80, 100, 125, 160, 200, 250, 320, 400, 500, 640, 800, 1000, 1250, 1600, 2000, 2500, 3200
+    ]
+
+    public static func clampedShutter(_ seconds: Double) -> Double {
+        guard seconds.isFinite, seconds > 0 else { return 1.0 / 125.0 }
+        return min(maximumShutterSeconds, max(minimumShutterSeconds, seconds))
+    }
+
+    public static func clampedISO(_ iso: Double) -> Double {
+        guard iso.isFinite, iso > 0 else { return 200 }
+        return min(maximumISO, max(minimumISO, iso))
+    }
+
+    public static func snappedShutter(_ seconds: Double) -> Double {
+        let clamped = clampedShutter(seconds)
+        return shutterStops.min(by: { abs($0 - clamped) < abs($1 - clamped) }) ?? clamped
+    }
+
+    public static func snappedISO(_ iso: Double) -> Double {
+        let clamped = clampedISO(iso)
+        return isoStops.min(by: { abs($0 - clamped) < abs($1 - clamped) }) ?? clamped
+    }
+
+    /// direction +1 = 노출을 더 길게(느린 셔터), -1 = 더 빠르게.
+    public static func steppedShutter(_ seconds: Double, by direction: Int) -> Double {
+        let current = snappedShutter(seconds)
+        guard let index = shutterStops.firstIndex(where: { abs($0 - current) < 0.0001 }) else { return current }
+        let next = min(shutterStops.count - 1, max(0, index + direction))
+        return shutterStops[next]
+    }
+
+    /// direction +1 = ISO 한 단계 위(밝게), -1 = 아래.
+    public static func steppedISO(_ iso: Double, by direction: Int) -> Double {
+        let current = snappedISO(iso)
+        guard let index = isoStops.firstIndex(where: { abs($0 - current) < 0.05 }) else { return current }
+        let next = min(isoStops.count - 1, max(0, index + direction))
+        return isoStops[next]
+    }
+
+    /// 표준 셔터 스톱 표기 (1/4000s ... 1/2s)
+    public static func stopLabel(_ seconds: Double) -> String {
+        let denominator = Int((1.0 / max(seconds, 0.0000001)).rounded())
+        if denominator == 1 { return "1s" }
+        return "1/\(max(1, denominator))s"
+    }
+
+    /// 실제 센서 셔터 값 표기 — 표준 스톱과 12% 이내면 표준 표기로 스냅한다.
+    public static func shutterLabel(_ seconds: Double) -> String {
+        let clamped = clampedShutter(seconds)
+        if let nearest = shutterStops.min(by: { abs($0 - clamped) < abs($1 - clamped) }),
+           abs(nearest - clamped) <= nearest * 0.12 {
+            return stopLabel(nearest)
+        }
+        if clamped >= 0.5 {
+            return String(format: "%.1fs", clamped)
+        }
+        let denominator = max(1, Int((1.0 / clamped).rounded()))
+        return "1/\(denominator)s"
+    }
+
+    public static func isoLabel(_ iso: Double) -> String {
+        "ISO \(Int(clampedISO(iso).rounded()))"
+    }
+}
+
+/// 실시간 센서 판독값 (device.iso, device.exposureDuration)
+public struct LiveExposureReading: Equatable {
+    public let iso: Double
+    public let shutterSeconds: Double
+    public let isManual: Bool
+
+    public init(iso: Double, shutterSeconds: Double, isManual: Bool = false) {
+        self.iso = iso
+        self.shutterSeconds = shutterSeconds
+        self.isManual = isManual
+    }
+
+    public var isoText: String { ManualExposure.isoLabel(iso) }
+    public var shutterText: String { ManualExposure.shutterLabel(shutterSeconds) }
+}
+
+// MARK: - High Resolution Capture (12MP / 24MP / 48MP)
+
+public enum PhotoResolution: String, CaseIterable, Identifiable, Codable {
+    case mp12 = "12MP"
+    case mp24 = "24MP"
+    case mp48 = "48MP"
+
+    public var id: String { rawValue }
+    public var shortTitle: String { rawValue }
+
+    public var megapixels: Double {
+        switch self {
+        case .mp12: return 12
+        case .mp24: return 24
+        case .mp48: return 48
+        }
+    }
+
+    public var next: PhotoResolution {
+        let all = PhotoResolution.allCases
+        guard let index = all.firstIndex(of: self) else { return .mp12 }
+        return all[(index + 1) % all.count]
+    }
+
+    /// 기기가 지원하는 최대 해상도(MP) 안에서 다음 해상도로 순환한다.
+    public func nextClamped(maxMegapixels: Double) -> PhotoResolution {
+        let options = PhotoResolution.allCases.filter { $0.megapixels <= max(1, maxMegapixels) + 0.5 }
+        guard !options.isEmpty else { return .mp12 }
+        guard let currentIndex = options.firstIndex(of: self) else { return options.last ?? .mp12 }
+        return options[(currentIndex + 1) % options.count]
+    }
+}
+
+public struct PhotoDimensions: Equatable, Codable {
+    public let width: Int
+    public let height: Int
+
+    public init(width: Int, height: Int) {
+        self.width = width
+        self.height = height
+    }
+
+    public var pixelCount: Int { max(0, width) * max(0, height) }
+    public var megapixels: Double { Double(pixelCount) / 1_000_000.0 }
+}
+
+public enum PhotoResolutionPolicy {
+    /// 요청 해상도를 지원 최대 해상도로 클램프한다 (예: 24MP 기기에서 48MP 요청 → 24MP).
+    public static func clamped(_ desired: PhotoResolution, maxSupportedMegapixels: Double) -> PhotoResolution {
+        let maxMP = max(1, maxSupportedMegapixels)
+        if desired.megapixels <= maxMP + 0.5 { return desired }
+        return PhotoResolution.allCases.last(where: { $0.megapixels <= maxMP + 0.5 }) ?? .mp12
+    }
+
+    /// 기기 포맷이 지원하는 최대 사진 크기 목록에서 목표 해상도(MP)에 가장 가까운 크기를 고른다.
+    /// 목표보다 큰 크기만 있으면 가장 가까운(지원 최대) 크기로 클램프된다.
+    public static func selectDimensions(_ desired: PhotoResolution, from supported: [PhotoDimensions]) -> PhotoDimensions? {
+        let candidates = supported.filter { $0.width > 0 && $0.height > 0 }
+        guard !candidates.isEmpty else { return nil }
+        let target = desired.megapixels
+        return candidates.min(by: { lhs, rhs in
+            let lhsDelta = abs(lhs.megapixels - target)
+            let rhsDelta = abs(rhs.megapixels - target)
+            if abs(lhsDelta - rhsDelta) > 0.0001 { return lhsDelta < rhsDelta }
+            return lhs.pixelCount < rhs.pixelCount
+        })
+    }
+}
+
+// MARK: - Real-time Luminance Histogram (32 bins)
+
+public struct LuminanceHistogram: Equatable {
+    public static let binCount = 32
+    /// 정규화된 빈도 (합 = 1)
+    public let bins: [Double]
+    public let sampleCount: Int
+
+    public init(bins: [Double], sampleCount: Int) {
+        var normalized = bins
+        if normalized.count < Self.binCount {
+            normalized += [Double](repeating: 0, count: Self.binCount - normalized.count)
+        } else if normalized.count > Self.binCount {
+            normalized = Array(normalized.prefix(Self.binCount))
+        }
+        self.bins = normalized
+        self.sampleCount = sampleCount
+    }
+
+    public static let empty = LuminanceHistogram(
+        bins: [Double](repeating: 0, count: LuminanceHistogram.binCount),
+        sampleCount: 0
+    )
+
+    public var peak: Double { bins.max() ?? 0 }
+
+    /// 그래프 높이용 0...1 (가장 높은 빈을 1로 정규화)
+    public var displayHeights: [Double] {
+        let peakValue = peak
+        guard peakValue > 1e-9 else { return [Double](repeating: 0, count: Self.binCount) }
+        return bins.map { min(1.0, $0 / peakValue) }
+    }
+
+    public var peakBinIndex: Int? {
+        guard peak > 1e-9 else { return nil }
+        return bins.firstIndex(where: { abs($0 - peak) < 1e-12 })
+    }
+}
+
+public enum HistogramCalculator {
+    public static let binCount = LuminanceHistogram.binCount
+
+    public static func binIndex(forLuminance luminance: Double, binCount: Int = LuminanceHistogram.binCount) -> Int {
+        guard binCount > 0 else { return 0 }
+        let clamped = min(1.0, max(0.0, luminance))
+        return min(binCount - 1, Int(clamped * Double(binCount)))
+    }
+
+    /// Rec.709 휘도 Y' = 0.2126R + 0.7152G + 0.0722B
+    public static func luminance(r: Double, g: Double, b: Double) -> Double {
+        min(1.0, max(0.0, 0.2126 * r + 0.7152 * g + 0.0722 * b))
+    }
+
+    public static func compute(fromLuminances luminances: [Double]) -> LuminanceHistogram {
+        guard !luminances.isEmpty else { return .empty }
+        var bins = [Double](repeating: 0, count: binCount)
+        for luma in luminances {
+            bins[binIndex(forLuminance: luma)] += 1
+        }
+        let total = Double(luminances.count)
+        return LuminanceHistogram(bins: bins.map { $0 / total }, sampleCount: luminances.count)
+    }
+
+    /// 프리뷰 `CVPixelBuffer`(32BGRA)에서 stride 샘플링으로 32빈 휘도 히스토그램을 계산한다.
+    public static func compute(
+        fromBGRA bytes: UnsafePointer<UInt8>,
+        width: Int,
+        height: Int,
+        bytesPerRow: Int,
+        sampleStride: Int = 8
+    ) -> LuminanceHistogram {
+        guard width > 0, height > 0, bytesPerRow >= width * 4 else { return .empty }
+        let stride = max(1, sampleStride)
+        var bins = [Double](repeating: 0, count: binCount)
+        var sampleCount = 0
+        var y = 0
+        while y < height {
+            let rowOffset = y * bytesPerRow
+            var x = 0
+            while x < width {
+                let pixel = rowOffset + x * 4
+                let b = Double(bytes[pixel]) / 255.0
+                let g = Double(bytes[pixel + 1]) / 255.0
+                let r = Double(bytes[pixel + 2]) / 255.0
+                bins[binIndex(forLuminance: luminance(r: r, g: g, b: b))] += 1
+                sampleCount += 1
+                x += stride
+            }
+            y += stride
+        }
+        guard sampleCount > 0 else { return .empty }
+        let total = Double(sampleCount)
+        return LuminanceHistogram(bins: bins.map { $0 / total }, sampleCount: sampleCount)
+    }
+}
+
 // MARK: - Interface Orientation & Rotation Mapping
 
 /// 지원하는 화면 방향(세로 + 좌/우 가로).
@@ -620,8 +1069,10 @@ public struct DslrExposureReadout: Equatable {
     public let evText: String
     public let ratioText: String
     public let filterText: String
+    /// 현재 광학 줌 기준 실제 초점거리 표기 (예: "24mm")
+    public let focalText: String
 
-    public init(bodyBadgeText: String, shutterText: String, apertureText: String, isoText: String, evText: String, ratioText: String, filterText: String) {
+    public init(bodyBadgeText: String, shutterText: String, apertureText: String, isoText: String, evText: String, ratioText: String, filterText: String, focalText: String = "") {
         self.bodyBadgeText = bodyBadgeText
         self.shutterText = shutterText
         self.apertureText = apertureText
@@ -629,10 +1080,13 @@ public struct DslrExposureReadout: Equatable {
         self.evText = evText
         self.ratioText = ratioText
         self.filterText = filterText
+        self.focalText = focalText
     }
 }
 
-/// 실제 노출계 연동 전까지 상단 LCD 바에 표시할 시뮬레이션 셔터스피드/조리개/ISO 값.
+/// 상단 LCD 바에 표시할 셔터스피드/조리개/ISO 값.
+/// 실시간 센서 판독(`LiveExposureReading`)이 있으면 실제 `device.iso`/`device.exposureDuration` 값을 우선 표시하고,
+/// 없으면 시뮬레이션 값으로 폴백한다.
 public enum FakeExposureMeter {
     /// 느린 셔터 → 빠른 셔터 순
     public static let shutterStops: [String] = [
@@ -647,10 +1101,22 @@ public enum FakeExposureMeter {
         return shutterStops[index]
     }
 
-    public static func apertureText(for settings: RetroSettings) -> String {
-        // 아웃포커싱 F값을 선택했으면 상단 LCD에 그 F값을 실시간 표기한다.
+    /// 상단 LCD 조리개 표기 — 실제 물리 조리개(PHYS) > 소프트웨어 보케(SIM) > 기존 시뮬레이션 순.
+    public static func apertureText(for settings: RetroSettings, physicalApertureSupported: Bool = true) -> String {
+        if settings.physicalAperture != .auto {
+            let effectiveSupport = physicalApertureSupported && settings.zoomLevel.supportsPhysicalVariableAperture
+            if effectiveSupport {
+                return "PHYS \(settings.physicalAperture.lcdText)"
+            }
+            // 물리 조리개 미지원 렌즈: 소프트웨어 보케 폴백을 SIM으로 표시
+            if settings.apertureBlur != .off {
+                return "SIM \(settings.apertureBlur.lcdText)"
+            }
+            return "SIM \(settings.physicalAperture.suggestedBokehFallback.lcdText)"
+        }
+        // 아웃포커싱 F값을 선택했으면 상단 LCD에 그 F값을 SIM으로 실시간 표기한다.
         if settings.apertureBlur != .off {
-            return settings.apertureBlur.lcdText
+            return "SIM \(settings.apertureBlur.lcdText)"
         }
         switch settings.bodyMode {
         case .leica:
@@ -669,15 +1135,41 @@ public enum FakeExposureMeter {
         }
     }
 
-    public static func readout(for settings: RetroSettings) -> DslrExposureReadout {
-        DslrExposureReadout(
+    /// 수동 노출 설정값/실시간 센서 판독값 표기
+    public static func shutterText(seconds: Double) -> String {
+        ManualExposure.shutterLabel(seconds)
+    }
+
+    public static func isoText(isoValue: Double) -> String {
+        ManualExposure.isoLabel(isoValue)
+    }
+
+    public static func readout(
+        for settings: RetroSettings,
+        liveExposure: LiveExposureReading? = nil,
+        physicalApertureSupported: Bool = true
+    ) -> DslrExposureReadout {
+        let shutter: String
+        let iso: String
+        if let live = liveExposure {
+            shutter = shutterText(seconds: live.shutterSeconds)
+            iso = isoText(isoValue: live.iso)
+        } else if settings.exposureMode == .manual {
+            shutter = shutterText(seconds: settings.manualShutterSeconds)
+            iso = isoText(isoValue: settings.manualISO)
+        } else {
+            shutter = shutterText(for: settings.exposureEV)
+            iso = isoText(for: settings)
+        }
+        return DslrExposureReadout(
             bodyBadgeText: settings.bodyMode.displayTitle,
-            shutterText: shutterText(for: settings.exposureEV),
-            apertureText: apertureText(for: settings),
-            isoText: isoText(for: settings),
+            shutterText: shutter,
+            apertureText: apertureText(for: settings, physicalApertureSupported: physicalApertureSupported),
+            isoText: iso,
             evText: ExposureDial.label(for: settings.exposureEV),
             ratioText: settings.aspectRatio.rawValue,
-            filterText: settings.activePresetTitle
+            filterText: settings.activePresetTitle,
+            focalText: settings.zoomLevel.focalLabel
         )
     }
 
@@ -1061,6 +1553,20 @@ public struct RetroSettings: Equatable, Codable {
     public var apertureBlur: ApertureBlur = .off
     /// 지속광 라이트(토치) ON/OFF — 후면 카메라에서만 동작
     public var torch: TorchSetting = .off
+    /// iPhone 18 Pro 물리 가변 조리개 (AUTO / f/1.48 / f/1.8 / f/2.8 / f/4.0)
+    public var physicalAperture: PhysicalAperture = .auto
+    /// 멀티 렌즈 광학 줌 (0.5x 13mm ~ 8x 200mm)
+    public var zoomLevel: OpticalZoomLevel = .x1
+    /// 고해상도 촬영 (12MP / 24MP / 48MP, 기기 지원 범위로 클램프)
+    public var photoResolution: PhotoResolution = .mp12
+    /// 노출 모드 (AUTO / M 수동)
+    public var exposureMode: ExposureControlMode = .auto
+    /// 수동 셔터스피드(초) 1/4000 ~ 1/2
+    public var manualShutterSeconds: Double = 1.0 / 125.0
+    /// 수동 ISO 50 ~ 3200
+    public var manualISO: Double = 200
+    /// 실시간 노출 히스토그램 표시 여부
+    public var histogramEnabled: Bool = true
 
     public init() {}
 
@@ -1147,8 +1653,32 @@ public struct RetroSettings: Equatable, Codable {
         }
     }
 
-    public func leicaMetadata(for date: Date, calendar: Calendar = DateStampFormatter.defaultCalendar()) -> LeicaFrameMetadata {
-        LeicaFrameMetadataFactory.make(focalLength: focalLength, preset: leicaPreset, date: date, calendar: calendar)
+    /// 현재 설정 기준 조리개 표기 (실제 물리 조리개 > 소프트웨어 보케 > 렌즈 기본값)
+    public func resolvedApertureLabel(physicalApertureSupported: Bool = true) -> String {
+        if physicalAperture != .auto, physicalApertureSupported, zoomLevel.supportsPhysicalVariableAperture {
+            return physicalAperture.apertureLabel
+        }
+        if apertureBlur != .off {
+            return apertureBlur.apertureLabel
+        }
+        if physicalAperture != .auto {
+            return physicalAperture.suggestedBokehFallback.apertureLabel
+        }
+        return zoomLevel.defaultApertureLabel
+    }
+
+    public func leicaMetadata(
+        for date: Date,
+        calendar: Calendar = DateStampFormatter.defaultCalendar(),
+        physicalApertureSupported: Bool = true
+    ) -> LeicaFrameMetadata {
+        LeicaFrameMetadataFactory.make(
+            zoomLevel: zoomLevel,
+            aperture: resolvedApertureLabel(physicalApertureSupported: physicalApertureSupported),
+            preset: leicaPreset,
+            date: date,
+            calendar: calendar
+        )
     }
 
     public func ccdDateStampText(for date: Date, calendar: Calendar = DateStampFormatter.defaultCalendar()) -> String {
@@ -1159,7 +1689,7 @@ public struct RetroSettings: Equatable, Codable {
         let ev = ExposureDial.label(for: exposureEV)
         switch bodyMode {
         case .leica:
-            return "LEICA · \(leicaPreset.rawValue) · \(focalLength.label) · \(aspectRatio.rawValue) · \(ev)"
+            return "LEICA · \(leicaPreset.rawValue) · \(zoomLevel.focalLabel) · \(aspectRatio.rawValue) · \(ev)"
         case .ccd:
             return "CCD 2004 · \(ccdPreset.wheelTitle) · \(aspectRatio.rawValue) · \(ev)"
         }
@@ -1397,7 +1927,7 @@ public struct ProCheatSheetItem: Equatable, Hashable, Identifiable, Codable {
 
 public enum ProGuideCheatSheet {
     /// 조리개·초점거리·노출을 어려운 용어 없이 풀어 쓴 안내
-    public static let introNote = "아이폰 카메라의 실제 조리개는 고정되어 있어요. 이 앱은 선택한 F값만큼 배경을 흐리는 아웃포커싱(보케)과 초점거리(화각), 노출(EV), 색감, 구도 가이드로 프로 감성을 만들어 냅니다."
+    public static let introNote = "iPhone 18 Pro의 24mm 메인 카메라는 물리 가변 조리개(f/1.48~f/4.0)를 지원하고, 그 밖의 렌즈에서는 실제 조리개가 고정되어 있어요. 이 앱은 물리 조리개(PHYS)를 우선 적용하고, 선택한 F값만큼 배경을 흐리는 소프트웨어 아웃포커싱(보케, SIM)과 초점거리(화각), 노출(EV), 색감, 구도 가이드로 프로 감성을 만들어 냅니다."
 
     public static let items: [ProCheatSheetItem] = [
         ProCheatSheetItem(id: "ap-f14", category: .aperture, value: "f/1.4", title: "강한 아웃포커싱", explanation: "배경이 크게 뭉개지고 인물·주인공만 또렷하게 남아요."),
@@ -1510,6 +2040,28 @@ public struct LeicaFrameMetadata: Equatable, Codable {
 public enum LeicaFrameMetadataFactory {
     public static let cameraLabel = "LEICA LUX"
 
+    /// 광학 줌(13/24/48/100/200mm)과 조리개 표기를 워터마크 메타데이터에 반영한다.
+    public static func make(
+        zoomLevel: OpticalZoomLevel,
+        aperture: String,
+        preset: LeicaPreset,
+        date: Date,
+        calendar: Calendar
+    ) -> LeicaFrameMetadata {
+        let focalMM = zoomLevel.focalLengthMM
+        return LeicaFrameMetadata(
+            cameraLabel: cameraLabel,
+            focalLengthMM: focalMM,
+            aperture: aperture,
+            signature: "\(cameraLabel) · \(focalMM)mm \(aperture)",
+            lensName: zoomLevel.lensName,
+            presetCode: preset.rawValue,
+            dateText: DateStampFormatter.leicaDateText(for: date, calendar: calendar),
+            timeText: DateStampFormatter.leicaTimeText(for: date, calendar: calendar)
+        )
+    }
+
+    /// 기존 28/35/50 프레임라인 초점거리용 팩토리(호환용).
     public static func make(
         focalLength: LeicaFocalLength,
         preset: LeicaPreset,

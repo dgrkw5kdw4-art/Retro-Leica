@@ -464,35 +464,59 @@ final class RetroLeicaCamTests: XCTestCase {
         let calendar = makeCalendar()
         let date = makeDate(year: 2026, month: 12, day: 18, hour: 21, minute: 3, calendar: calendar)
 
+        // 기본(1x 광학 줌 · 24mm Fusion Main · 물리 조리개 AUTO) → f/1.48
         let settings = RetroSettings()
         let metadata = settings.leicaMetadata(for: date, calendar: calendar)
         XCTAssertEqual(metadata.cameraLabel, "LEICA LUX")
-        XCTAssertEqual(metadata.focalLengthMM, 35)
-        XCTAssertEqual(metadata.aperture, "f/1.4")
-        XCTAssertEqual(metadata.signature, "LEICA LUX · 35mm f/1.4")
-        XCTAssertEqual(metadata.lensName, "SUMMILUX 35 f/1.4 ASPH.")
-        XCTAssertEqual(metadata.secondaryLine, "SUMMILUX 35 f/1.4 ASPH.")
+        XCTAssertEqual(metadata.focalLengthMM, 24)
+        XCTAssertEqual(metadata.aperture, "f/1.48")
+        XCTAssertEqual(metadata.signature, "LEICA LUX · 24mm f/1.48")
+        XCTAssertEqual(metadata.lensName, "FUSION MAIN 24 f/1.48")
+        XCTAssertEqual(metadata.secondaryLine, "FUSION MAIN 24 f/1.48")
         XCTAssertEqual(metadata.presetCode, "STD")
         XCTAssertEqual(metadata.dateText, "2026.12.18")
         XCTAssertEqual(metadata.timeText, "21:03")
-        XCTAssertEqual(metadata.focalLabel, "35mm")
-        XCTAssertEqual(metadata.rightBottomText, "35mm · STD")
+        XCTAssertEqual(metadata.focalLabel, "24mm")
+        XCTAssertEqual(metadata.rightBottomText, "24mm · STD")
 
+        // 광학 줌에 따른 실제 초점거리 자동 반영 (0.5x 13mm ~ 8x 200mm)
         var wide = settings
-        wide.focalLength = .mm28
+        wide.zoomLevel = .x05
         wide.leicaPreset = .chr
         let wideMeta = wide.leicaMetadata(for: date, calendar: calendar)
-        XCTAssertEqual(wideMeta.signature, "LEICA LUX · 28mm f/2.0")
-        XCTAssertEqual(wideMeta.rightBottomText, "28mm · CHR")
+        XCTAssertEqual(wideMeta.focalLengthMM, 13)
+        XCTAssertEqual(wideMeta.signature, "LEICA LUX · 13mm f/2.2")
+        XCTAssertEqual(wideMeta.rightBottomText, "13mm · CHR")
         XCTAssertEqual(wideMeta.presetCode, "CHR")
 
+        var twoX = settings
+        twoX.zoomLevel = .x2
+        XCTAssertEqual(twoX.leicaMetadata(for: date, calendar: calendar).signature, "LEICA LUX · 48mm f/1.48")
+
         var tele = settings
-        tele.focalLength = .mm50
+        tele.zoomLevel = .x4
         tele.leicaPreset = .mono
         let teleMeta = tele.leicaMetadata(for: date, calendar: calendar)
-        XCTAssertEqual(teleMeta.signature, "LEICA LUX · 50mm f/2.0")
-        XCTAssertEqual(teleMeta.lensName, "APO-SUMMICRON 50 f/2 ASPH.")
-        XCTAssertEqual(teleMeta.rightBottomText, "50mm · MONO")
+        XCTAssertEqual(teleMeta.focalLengthMM, 100)
+        XCTAssertEqual(teleMeta.signature, "LEICA LUX · 100mm f/2.8")
+        XCTAssertEqual(teleMeta.lensName, "TELEPHOTO 100 f/2.8")
+        XCTAssertEqual(teleMeta.rightBottomText, "100mm · MONO")
+
+        var superTele = settings
+        superTele.zoomLevel = .x8
+        let superTeleMeta = superTele.leicaMetadata(for: date, calendar: calendar)
+        XCTAssertEqual(superTeleMeta.focalLengthMM, 200)
+        XCTAssertEqual(superTeleMeta.signature, "LEICA LUX · 200mm f/2.8")
+        XCTAssertEqual(superTeleMeta.rightBottomText, "200mm · STD")
+
+        // 물리/소프트웨어 조리개 선택도 워터마크에 반영된다 (물리 조리개 우선).
+        var physical = settings
+        physical.physicalAperture = .f280
+        XCTAssertEqual(physical.leicaMetadata(for: date, calendar: calendar).signature, "LEICA LUX · 24mm f/2.8")
+        physical.apertureBlur = .f14
+        XCTAssertEqual(physical.leicaMetadata(for: date, calendar: calendar).signature, "LEICA LUX · 24mm f/2.8")
+        physical.physicalAperture = .auto
+        XCTAssertEqual(physical.leicaMetadata(for: date, calendar: calendar).signature, "LEICA LUX · 24mm f/1.4")
     }
 
     func testLeicaFrameLayoutOutputSizeAndRects() {
@@ -792,11 +816,15 @@ final class RetroLeicaCamTests: XCTestCase {
 
     func testSettingsSummaryTextAndOverlayToggleMapping() {
         var settings = RetroSettings()
-        XCTAssertEqual(settings.summaryText(), "LEICA · STD · 35mm · 3:2 · EV 0.0")
+        XCTAssertEqual(settings.summaryText(), "LEICA · STD · 24mm · 3:2 · EV 0.0")
 
         settings.leicaPreset = .mono
         settings.exposureEV = 0.33
-        XCTAssertEqual(settings.summaryText(), "LEICA · MONO · 35mm · 3:2 · EV +0.3")
+        XCTAssertEqual(settings.summaryText(), "LEICA · MONO · 24mm · 3:2 · EV +0.3")
+
+        settings.zoomLevel = .x4
+        XCTAssertEqual(settings.summaryText(), "LEICA · MONO · 100mm · 3:2 · EV +0.3")
+        settings.zoomLevel = .x1
 
         settings.setBodyMode(.ccd)
         XCTAssertEqual(settings.summaryText(), "CCD 2004 · CCD '04 · 4:3 · EV +0.3")
@@ -879,19 +907,20 @@ final class RetroLeicaCamTests: XCTestCase {
         XCTAssertEqual(settings.apertureBlur, .off)
         XCTAssertEqual(FakeExposureMeter.readout(for: settings).apertureText, "F1.4")
 
+        // 소프트웨어 보케는 상단 LCD에 SIM 접두사로 표기된다.
         settings.apertureBlur = .f20
-        XCTAssertEqual(FakeExposureMeter.readout(for: settings).apertureText, "F2.0")
+        XCTAssertEqual(FakeExposureMeter.readout(for: settings).apertureText, "SIM F2.0")
         settings.apertureBlur = .f28
-        XCTAssertEqual(FakeExposureMeter.readout(for: settings).apertureText, "F2.8")
+        XCTAssertEqual(FakeExposureMeter.readout(for: settings).apertureText, "SIM F2.8")
         settings.apertureBlur = .f40
-        XCTAssertEqual(FakeExposureMeter.readout(for: settings).apertureText, "F4.0")
+        XCTAssertEqual(FakeExposureMeter.readout(for: settings).apertureText, "SIM F4.0")
         settings.apertureBlur = .f80
-        XCTAssertEqual(FakeExposureMeter.readout(for: settings).apertureText, "F8.0")
+        XCTAssertEqual(FakeExposureMeter.readout(for: settings).apertureText, "SIM F8.0")
 
         // CCD 모드에서도 선택한 F값이 그대로 표기된다.
         settings.setBodyMode(.ccd)
         settings.apertureBlur = .f14
-        XCTAssertEqual(FakeExposureMeter.readout(for: settings).apertureText, "F1.4")
+        XCTAssertEqual(FakeExposureMeter.readout(for: settings).apertureText, "SIM F1.4")
 
         // OFF로 되돌리면 다시 초점거리 기반(CCD는 F2.8) 표기
         settings.apertureBlur = .off
@@ -976,8 +1005,8 @@ final class RetroLeicaCamTests: XCTestCase {
             }
             XCTAssertTrue(settings.matchesProGuideScene(scene), "\(scene)")
 
-            // 상단 LCD F값도 추천 F값으로 즉시 표기된다.
-            XCTAssertEqual(FakeExposureMeter.readout(for: settings).apertureText, scene.suggestedApertureLCDText, "\(scene)")
+            // 상단 LCD F값도 추천 F값으로 즉시 표기된다 (소프트웨어 보케 → SIM 접두사).
+            XCTAssertEqual(FakeExposureMeter.readout(for: settings).apertureText, "SIM " + scene.suggestedApertureLCDText, "\(scene)")
 
             // 선택한 아웃포커싱이 해석된 필터 파라미터와 연결된다.
             XCTAssertEqual(settings.resolvedFilterParameters().exposureEV, settings.exposureEV, accuracy: 0.0001)
@@ -1117,5 +1146,337 @@ final class RetroLeicaCamTests: XCTestCase {
         settings.torch = .on
         XCTAssertTrue(settings.isTorchActive)
         XCTAssertEqual(settings.effectiveTorchMode(hasTorch: true), .on)
+    }
+
+    // MARK: - iPhone 18 Pro Hardware (Variable Aperture · Optical Zoom · Manual Exposure · High-Res · Histogram)
+
+    func testPhysicalApertureStopsLabelsAndBokehFallback() {
+        XCTAssertEqual(PhysicalAperture.allCases, [.auto, .f148, .f180, .f280, .f400])
+        XCTAssertEqual(PhysicalAperture.iPhone18ProStops, [.f148, .f180, .f280, .f400])
+        XCTAssertNil(PhysicalAperture.auto.fNumber)
+        XCTAssertTrue(PhysicalAperture.auto.isAuto)
+
+        let expected: [(PhysicalAperture, Double, String)] = [
+            (.f148, 1.48, "f/1.48"),
+            (.f180, 1.8, "f/1.8"),
+            (.f280, 2.8, "f/2.8"),
+            (.f400, 4.0, "f/4.0")
+        ]
+        for (stop, f, label) in expected {
+            XCTAssertEqual(stop.fNumber!, f, accuracy: 0.0001)
+            XCTAssertEqual(stop.lcdText, label)
+            XCTAssertEqual(stop.shortTitle, label)
+            XCTAssertEqual(stop.apertureLabel, label)
+            XCTAssertFalse(stop.displayTitle.isEmpty)
+            XCTAssertFalse(stop.isAuto)
+        }
+        XCTAssertEqual(PhysicalAperture.auto.lcdText, "AUTO")
+        XCTAssertTrue(PhysicalAperture.f148.displayTitle.contains("최대 개방"))
+
+        // 소프트웨어 보케 폴백 매핑: f/1.48→F1.4, f/1.8→F2.0, f/2.8→F2.8, f/4.0→F4.0, AUTO→OFF
+        XCTAssertEqual(PhysicalAperture.auto.suggestedBokehFallback, .off)
+        XCTAssertEqual(PhysicalAperture.f148.suggestedBokehFallback, .f14)
+        XCTAssertEqual(PhysicalAperture.f180.suggestedBokehFallback, .f20)
+        XCTAssertEqual(PhysicalAperture.f280.suggestedBokehFallback, .f28)
+        XCTAssertEqual(PhysicalAperture.f400.suggestedBokehFallback, .f40)
+
+        // 순환
+        XCTAssertEqual(PhysicalAperture.auto.next, .f148)
+        XCTAssertEqual(PhysicalAperture.f148.next, .f180)
+        XCTAssertEqual(PhysicalAperture.f400.next, .auto)
+
+        // KVC 스톱 매칭
+        XCTAssertEqual(PhysicalAperture.matching(fNumbers: [1.48, 1.8, 2.8, 4.0]), [.f148, .f180, .f280, .f400])
+        XCTAssertEqual(PhysicalAperture.matching(fNumbers: [1.8]), [.f180])
+        XCTAssertEqual(PhysicalAperture.matching(fNumbers: [9.0]), [])
+    }
+
+    func testPhysicalApertureLCDPriorityAndWatermarkAperture() {
+        var settings = RetroSettings()
+        XCTAssertEqual(settings.physicalAperture, .auto)
+        XCTAssertEqual(settings.zoomLevel, .x1)
+        XCTAssertEqual(FakeExposureMeter.readout(for: settings).apertureText, "F1.4")
+
+        // 물리 조리개 선택 시 PHYS 표기
+        settings.physicalAperture = .f148
+        XCTAssertEqual(FakeExposureMeter.readout(for: settings).apertureText, "PHYS f/1.48")
+        settings.physicalAperture = .f280
+        XCTAssertEqual(FakeExposureMeter.readout(for: settings).apertureText, "PHYS f/2.8")
+
+        // 물리 + 소프트웨어 보케 동시 선택 → 물리 우선 표기
+        settings.physicalAperture = .f180
+        settings.apertureBlur = .f14
+        XCTAssertEqual(FakeExposureMeter.readout(for: settings).apertureText, "PHYS f/1.8")
+
+        // 물리 조리개 미지원 기기 → SIM 폴백 표기
+        XCTAssertEqual(
+            FakeExposureMeter.readout(for: settings, physicalApertureSupported: false).apertureText,
+            "SIM F1.4"
+        )
+        settings.apertureBlur = .off
+        XCTAssertEqual(
+            FakeExposureMeter.readout(for: settings, physicalApertureSupported: false).apertureText,
+            "SIM F2.0"
+        )
+
+        // 1x 외 줌에서는 물리 가변 조리개 미지원(소프트웨어 폴백)
+        settings.zoomLevel = .x4
+        settings.apertureBlur = .off
+        XCTAssertEqual(FakeExposureMeter.readout(for: settings).apertureText, "SIM F2.0")
+        settings.zoomLevel = .x1
+
+        // 라이카 워터마크 조리개에도 반영
+        settings.apertureBlur = .off
+        settings.physicalAperture = .f280
+        let calendar = makeCalendar()
+        let date = makeDate(year: 2026, month: 12, day: 18, hour: 21, minute: 3, calendar: calendar)
+        let meta = settings.leicaMetadata(for: date, calendar: calendar)
+        XCTAssertEqual(meta.aperture, "f/2.8")
+        XCTAssertEqual(meta.signature, "LEICA LUX · 24mm f/2.8")
+    }
+
+    func testOpticalZoomLevelMappingSwitchOverAndFocalReflection() {
+        XCTAssertEqual(OpticalZoomLevel.allCases.map { $0.rawValue }, ["0.5x", "1x", "2x", "4x", "8x"])
+        XCTAssertEqual(OpticalZoomLevel.allCases.map { $0.zoomFactor }, [0.5, 1.0, 2.0, 4.0, 8.0])
+        XCTAssertEqual(OpticalZoomLevel.allCases.map { $0.focalLengthMM }, [13, 24, 48, 100, 200])
+        XCTAssertEqual(OpticalZoomLevel.allCases.map { $0.focalLabel }, ["13mm", "24mm", "48mm", "100mm", "200mm"])
+        XCTAssertTrue(OpticalZoomLevel.x05.usesUltraWide)
+        XCTAssertTrue(OpticalZoomLevel.x4.usesTelephoto)
+        XCTAssertTrue(OpticalZoomLevel.x8.usesTelephoto)
+        XCTAssertTrue(OpticalZoomLevel.x1.supportsPhysicalVariableAperture)
+        XCTAssertFalse(OpticalZoomLevel.x2.supportsPhysicalVariableAperture)
+        XCTAssertFalse(OpticalZoomLevel.x05.supportsPhysicalVariableAperture)
+        XCTAssertEqual(OpticalZoomLevel.x05.next, .x1)
+        XCTAssertEqual(OpticalZoomLevel.x8.next, .x05)
+        for level in OpticalZoomLevel.allCases {
+            XCTAssertFalse(level.lensName.isEmpty)
+            XCTAssertFalse(level.defaultApertureLabel.isEmpty)
+        }
+
+        XCTAssertEqual(OpticalZoomLevel.nearest(toZoomFactor: 0.52), .x05)
+        XCTAssertEqual(OpticalZoomLevel.nearest(toZoomFactor: 1.05), .x1)
+        XCTAssertEqual(OpticalZoomLevel.nearest(toZoomFactor: 3.8), .x4)
+        XCTAssertEqual(OpticalZoomLevel.nearest(toZoomFactor: 10.0), .x8)
+
+        XCTAssertEqual(OpticalZoomLevel.availableLevels(minZoom: 0.5, maxZoom: 15.0), OpticalZoomLevel.allCases)
+        XCTAssertEqual(OpticalZoomLevel.availableLevels(minZoom: 1.0, maxZoom: 5.0), [.x1, .x2, .x4])
+        XCTAssertEqual(OpticalZoomLevel.availableLevels(minZoom: 1.0, maxZoom: 1.0), [.x1])
+
+        // 광학 전환 지점 스냅 & 클램프
+        XCTAssertEqual(OpticalZoomMapping.resolvedZoomFactor(for: .x2, switchOverFactors: [2.0, 4.0], minZoom: 0.5, maxZoom: 15.0), 2.0, accuracy: 0.0001)
+        XCTAssertEqual(OpticalZoomMapping.resolvedZoomFactor(for: .x4, switchOverFactors: [3.9], minZoom: 0.5, maxZoom: 15.0), 3.9, accuracy: 0.0001)
+        XCTAssertEqual(OpticalZoomMapping.resolvedZoomFactor(for: .x8, switchOverFactors: [2.0, 4.0], minZoom: 0.5, maxZoom: 6.0), 6.0, accuracy: 0.0001)
+        XCTAssertEqual(OpticalZoomMapping.resolvedZoomFactor(for: .x05, switchOverFactors: [2.0], minZoom: 1.0, maxZoom: 15.0), 1.0, accuracy: 0.0001)
+        XCTAssertEqual(OpticalZoomMapping.resolvedZoomFactor(for: .x4, switchOverFactors: [2.5], minZoom: 0.5, maxZoom: 15.0), 4.0, accuracy: 0.0001)
+
+        // 상단 LCD · 요약 · 워터마크 초점거리 자동 반영
+        var settings = RetroSettings()
+        settings.zoomLevel = .x4
+        settings.leicaPreset = .chr
+        let readout = FakeExposureMeter.readout(for: settings)
+        XCTAssertEqual(readout.focalText, "100mm")
+        XCTAssertEqual(settings.summaryText(), "LEICA · CHR · 100mm · 3:2 · EV 0.0")
+        let calendar = makeCalendar()
+        let date = makeDate(year: 2026, month: 12, day: 18, hour: 21, minute: 3, calendar: calendar)
+        let meta = settings.leicaMetadata(for: date, calendar: calendar)
+        XCTAssertEqual(meta.focalLengthMM, 100)
+        XCTAssertEqual(meta.focalLabel, "100mm")
+        XCTAssertEqual(meta.signature, "LEICA LUX · 100mm f/2.8")
+        XCTAssertEqual(meta.rightBottomText, "100mm · CHR")
+        XCTAssertEqual(meta.lensName, "TELEPHOTO 100 f/2.8")
+    }
+
+    func testManualExposureClampingSteppingAndLCDReadout() {
+        XCTAssertEqual(ManualExposure.minimumShutterSeconds, 1.0 / 4000.0, accuracy: 1e-9)
+        XCTAssertEqual(ManualExposure.maximumShutterSeconds, 0.5, accuracy: 1e-9)
+        XCTAssertEqual(ManualExposure.minimumISO, 50)
+        XCTAssertEqual(ManualExposure.maximumISO, 3200)
+
+        XCTAssertEqual(ManualExposure.clampedShutter(0.00001), 1.0 / 4000.0, accuracy: 1e-9)
+        XCTAssertEqual(ManualExposure.clampedShutter(9.0), 0.5, accuracy: 1e-9)
+        XCTAssertEqual(ManualExposure.clampedShutter(1.0 / 125.0), 1.0 / 125.0, accuracy: 1e-9)
+        XCTAssertEqual(ManualExposure.clampedShutter(-1.0), 1.0 / 125.0, accuracy: 1e-9)
+        XCTAssertEqual(ManualExposure.clampedISO(1), 50, accuracy: 0.0001)
+        XCTAssertEqual(ManualExposure.clampedISO(99999), 3200, accuracy: 0.0001)
+        XCTAssertEqual(ManualExposure.clampedISO(800), 800, accuracy: 0.0001)
+
+        // 스톱 스냅 & 스텝
+        XCTAssertEqual(ManualExposure.snappedShutter(0.008), 1.0 / 125.0, accuracy: 1e-6)
+        XCTAssertEqual(ManualExposure.snappedISO(210), 200, accuracy: 0.001)
+        XCTAssertEqual(ManualExposure.steppedShutter(1.0 / 125.0, by: 1), 1.0 / 60.0, accuracy: 1e-6)
+        XCTAssertEqual(ManualExposure.steppedShutter(1.0 / 125.0, by: -1), 1.0 / 250.0, accuracy: 1e-6)
+        XCTAssertEqual(ManualExposure.steppedShutter(1.0 / 4000.0, by: -1), 1.0 / 4000.0, accuracy: 1e-9)
+        XCTAssertEqual(ManualExposure.steppedShutter(0.5, by: 1), 0.5, accuracy: 1e-9)
+        XCTAssertEqual(ManualExposure.steppedISO(200, by: 1), 250, accuracy: 0.001)
+        XCTAssertEqual(ManualExposure.steppedISO(200, by: -1), 160, accuracy: 0.001)
+        XCTAssertEqual(ManualExposure.steppedISO(50, by: -1), 50, accuracy: 0.001)
+        XCTAssertEqual(ManualExposure.steppedISO(3200, by: 1), 3200, accuracy: 0.001)
+
+        // 라벨
+        XCTAssertEqual(ManualExposure.shutterLabel(1.0 / 4000.0), "1/4000s")
+        XCTAssertEqual(ManualExposure.shutterLabel(1.0 / 125.0), "1/125s")
+        XCTAssertEqual(ManualExposure.shutterLabel(0.5), "1/2s")
+        XCTAssertEqual(ManualExposure.shutterLabel(0.0082), "1/125s")
+        XCTAssertEqual(ManualExposure.isoLabel(200), "ISO 200")
+        XCTAssertEqual(ManualExposure.isoLabel(3200), "ISO 3200")
+
+        // 수동 모드 readout (실시간 판독 없음 → 설정값)
+        var settings = RetroSettings()
+        settings.exposureMode = .manual
+        settings.manualShutterSeconds = 1.0 / 250.0
+        settings.manualISO = 800
+        let manualReadout = FakeExposureMeter.readout(for: settings)
+        XCTAssertEqual(manualReadout.shutterText, "1/250s")
+        XCTAssertEqual(manualReadout.isoText, "ISO 800")
+
+        // 실시간 센서 판독값이 있으면 우선 표시
+        let live = LiveExposureReading(iso: 640, shutterSeconds: 1.0 / 250.0, isManual: true)
+        let liveReadout = FakeExposureMeter.readout(for: settings, liveExposure: live)
+        XCTAssertEqual(liveReadout.shutterText, "1/250s")
+        XCTAssertEqual(liveReadout.isoText, "ISO 640")
+        XCTAssertEqual(live.shutterText, "1/250s")
+        XCTAssertEqual(live.isoText, "ISO 640")
+        XCTAssertEqual(ExposureControlMode.auto.next, .manual)
+        XCTAssertEqual(ExposureControlMode.manual.next, .auto)
+        XCTAssertEqual(ExposureControlMode.manual.lcdText, "M")
+    }
+
+    func testPhotoResolutionClampingAndDimensionSelection() {
+        XCTAssertEqual(PhotoResolution.allCases.map { $0.shortTitle }, ["12MP", "24MP", "48MP"])
+        XCTAssertEqual(PhotoResolution.mp12.megapixels, 12, accuracy: 0.001)
+        XCTAssertEqual(PhotoResolution.mp24.megapixels, 24, accuracy: 0.001)
+        XCTAssertEqual(PhotoResolution.mp48.megapixels, 48, accuracy: 0.001)
+
+        // 지원 범위 클램프
+        XCTAssertEqual(PhotoResolutionPolicy.clamped(.mp48, maxSupportedMegapixels: 48.8), .mp48)
+        XCTAssertEqual(PhotoResolutionPolicy.clamped(.mp48, maxSupportedMegapixels: 24), .mp24)
+        XCTAssertEqual(PhotoResolutionPolicy.clamped(.mp48, maxSupportedMegapixels: 12.2), .mp12)
+        XCTAssertEqual(PhotoResolutionPolicy.clamped(.mp24, maxSupportedMegapixels: 12), .mp12)
+        XCTAssertEqual(PhotoResolutionPolicy.clamped(.mp12, maxSupportedMegapixels: 48), .mp12)
+
+        let dims12 = PhotoDimensions(width: 4032, height: 3024)
+        let dims24 = PhotoDimensions(width: 5712, height: 4284)
+        let dims48 = PhotoDimensions(width: 8064, height: 6048)
+        let all = [dims12, dims24, dims48]
+        XCTAssertEqual(dims12.megapixels, 12.19, accuracy: 0.05)
+        XCTAssertEqual(dims48.megapixels, 48.77, accuracy: 0.1)
+
+        XCTAssertEqual(PhotoResolutionPolicy.selectDimensions(.mp12, from: all), dims12)
+        XCTAssertEqual(PhotoResolutionPolicy.selectDimensions(.mp24, from: all), dims24)
+        XCTAssertEqual(PhotoResolutionPolicy.selectDimensions(.mp48, from: all), dims48)
+        // 24MP가 없는 기기에서 24MP 요청 → 지원 목록에서 12MP 선택
+        XCTAssertEqual(PhotoResolutionPolicy.selectDimensions(.mp24, from: [dims12, dims48]), dims12)
+        // 12MP만 지원하는 기기
+        XCTAssertEqual(PhotoResolutionPolicy.selectDimensions(.mp48, from: [dims12]), dims12)
+        XCTAssertNil(PhotoResolutionPolicy.selectDimensions(.mp48, from: []))
+        XCTAssertNil(PhotoResolutionPolicy.selectDimensions(.mp48, from: [PhotoDimensions(width: 0, height: 0)]))
+
+        // 지원 범위 내 순환
+        XCTAssertEqual(PhotoResolution.mp12.nextClamped(maxMegapixels: 48), .mp24)
+        XCTAssertEqual(PhotoResolution.mp24.nextClamped(maxMegapixels: 48), .mp48)
+        XCTAssertEqual(PhotoResolution.mp48.nextClamped(maxMegapixels: 48), .mp12)
+        XCTAssertEqual(PhotoResolution.mp12.nextClamped(maxMegapixels: 24), .mp24)
+        XCTAssertEqual(PhotoResolution.mp24.nextClamped(maxMegapixels: 24), .mp12)
+        XCTAssertEqual(PhotoResolution.mp12.nextClamped(maxMegapixels: 12), .mp12)
+    }
+
+    func testHistogramBinCalculationAndNormalization() {
+        XCTAssertEqual(LuminanceHistogram.binCount, 32)
+        XCTAssertEqual(HistogramCalculator.binCount, 32)
+        XCTAssertEqual(HistogramCalculator.binIndex(forLuminance: 0.0), 0)
+        XCTAssertEqual(HistogramCalculator.binIndex(forLuminance: 0.5), 16)
+        XCTAssertEqual(HistogramCalculator.binIndex(forLuminance: 1.0), 31)
+        XCTAssertEqual(HistogramCalculator.binIndex(forLuminance: 1.5), 31)
+        XCTAssertEqual(HistogramCalculator.binIndex(forLuminance: -0.5), 0)
+        XCTAssertEqual(HistogramCalculator.binIndex(forLuminance: 0.99), 31)
+
+        let hist = HistogramCalculator.compute(fromLuminances: [0.0, 0.0, 0.5, 1.0])
+        XCTAssertEqual(hist.sampleCount, 4)
+        XCTAssertEqual(hist.bins.count, 32)
+        XCTAssertEqual(hist.bins[0], 0.5, accuracy: 0.0001)
+        XCTAssertEqual(hist.bins[16], 0.25, accuracy: 0.0001)
+        XCTAssertEqual(hist.bins[31], 0.25, accuracy: 0.0001)
+        XCTAssertEqual(hist.bins.reduce(0, +), 1.0, accuracy: 0.0001)
+        XCTAssertEqual(hist.peak, 0.5, accuracy: 0.0001)
+        XCTAssertEqual(hist.peakBinIndex, 0)
+        XCTAssertEqual(hist.displayHeights[0], 1.0, accuracy: 0.0001)
+        XCTAssertEqual(hist.displayHeights[1], 0.0, accuracy: 0.0001)
+
+        let empty = HistogramCalculator.compute(fromLuminances: [])
+        XCTAssertEqual(empty, LuminanceHistogram.empty)
+        XCTAssertEqual(empty.sampleCount, 0)
+        XCTAssertEqual(empty.peak, 0)
+        XCTAssertNil(empty.peakBinIndex)
+        XCTAssertEqual(empty.displayHeights, [Double](repeating: 0, count: 32))
+
+        // 32BGRA 픽셀 버퍼(2x2): 검정 2픽셀 + 흰색 2픽셀
+        let black: [UInt8] = [0, 0, 0, 255]
+        let white: [UInt8] = [255, 255, 255, 255]
+        var pixels: [UInt8] = []
+        pixels += black + white
+        pixels += white + black
+        let bgraHist = pixels.withUnsafeBufferPointer { buffer in
+            HistogramCalculator.compute(
+                fromBGRA: buffer.baseAddress!,
+                width: 2,
+                height: 2,
+                bytesPerRow: 8,
+                sampleStride: 1
+            )
+        }
+        XCTAssertEqual(bgraHist.sampleCount, 4)
+        XCTAssertEqual(bgraHist.bins[0], 0.5, accuracy: 0.0001)
+        XCTAssertEqual(bgraHist.bins[31], 0.5, accuracy: 0.0001)
+        XCTAssertEqual(bgraHist.bins.reduce(0, +), 1.0, accuracy: 0.0001)
+
+        // stride 샘플링: 4x4 중 2x2만 샘플
+        var grid = [UInt8](repeating: 0, count: 4 * 4 * 4)
+        for i in stride(from: 3, to: grid.count, by: 4) { grid[i] = 255 }
+        let strided = grid.withUnsafeBufferPointer { buffer in
+            HistogramCalculator.compute(
+                fromBGRA: buffer.baseAddress!,
+                width: 4,
+                height: 4,
+                bytesPerRow: 16,
+                sampleStride: 2
+            )
+        }
+        XCTAssertEqual(strided.sampleCount, 4)
+        XCTAssertEqual(strided.bins[0], 1.0, accuracy: 0.0001)
+
+        // 잘못된 버퍼 방어
+        let invalid = pixels.withUnsafeBufferPointer { buffer in
+            HistogramCalculator.compute(fromBGRA: buffer.baseAddress!, width: 0, height: 2, bytesPerRow: 8)
+        }
+        XCTAssertEqual(invalid, LuminanceHistogram.empty)
+    }
+
+    func testHardwareSettingsDefaultsAndPersistenceCodable() throws {
+        var settings = RetroSettings()
+        XCTAssertEqual(settings.physicalAperture, .auto)
+        XCTAssertEqual(settings.zoomLevel, .x1)
+        XCTAssertEqual(settings.photoResolution, .mp12)
+        XCTAssertEqual(settings.exposureMode, .auto)
+        XCTAssertEqual(settings.manualShutterSeconds, 1.0 / 125.0, accuracy: 1e-6)
+        XCTAssertEqual(settings.manualISO, 200, accuracy: 0.001)
+        XCTAssertTrue(settings.histogramEnabled)
+
+        settings.physicalAperture = .f180
+        settings.zoomLevel = .x8
+        settings.photoResolution = .mp48
+        settings.exposureMode = .manual
+        settings.manualShutterSeconds = 1.0 / 1000.0
+        settings.manualISO = 1600
+        settings.histogramEnabled = false
+
+        let data = try JSONEncoder().encode(settings)
+        let decoded = try JSONDecoder().decode(RetroSettings.self, from: data)
+        XCTAssertEqual(decoded, settings)
+        XCTAssertEqual(decoded.physicalAperture, .f180)
+        XCTAssertEqual(decoded.zoomLevel, .x8)
+        XCTAssertEqual(decoded.photoResolution, .mp48)
+        XCTAssertEqual(decoded.exposureMode, .manual)
+        XCTAssertEqual(decoded.manualISO, 1600, accuracy: 0.001)
+        XCTAssertFalse(decoded.histogramEnabled)
     }
 }

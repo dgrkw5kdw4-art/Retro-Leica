@@ -8,6 +8,18 @@
 
 ---
 
+## 📷 iPhone 18 Pro 카메라 하드웨어 활용
+
+| 기능 | 내용 |
+| --- | --- |
+| **물리 가변 조리개** | iPhone 18 Pro 48MP Fusion Main(24mm)의 6날 조리개 `f/1.48 · f/1.8 · f/2.8 · f/4.0` + `AUTO`. iOS 27 `lensAperture` API는 **Objective-C 런타임 셀렉터/KVC 브리지**(`PhysicalApertureBridge`)로 접근해 어떤 Xcode SDK에서도 컴파일되며, 실기기에서만 동작한다. 미지원 렌즈/기기에서는 같은 F값의 소프트웨어 보케(`SIM`)로 자동 폴백하고, 상단 LCD에 `PHYS f/1.48` / `SIM F1.4`로 구분 표기한다. |
+| **멀티 렌즈·광학 줌** | `AVCaptureDevice.DiscoverySession`으로 `.builtInTripleCamera` → DualWide → Dual → WideAngle 순으로 탐색. 뷰파인더 하단 `0.5x(13mm) · 1x(24mm) · 2x(48mm) · 4x(100mm) · 8x(200mm)` 버튼으로 `videoZoomFactor` 전환(가상 멀티카메라 `virtualDeviceSwitchOverVideoZoomFactors` 광학 전환 지점 스냅). 상단 LCD·라이카 워터마크 초점거리가 자동 반영된다. |
+| **고해상도 촬영** | `AVCapturePhotoOutput.maxPhotoDimensions`/`AVCapturePhotoSettings.maxPhotoDimensions`로 `12MP / 24MP / 48MP` 토글. 활성 포맷의 `supportedMaxPhotoDimensions` 범위로 자동 클램프한다. |
+| **수동 노출** | `AUTO / M` 토글. 셔터스피드 `1/4000s ~ 1/2s`, `ISO 50 ~ 3200` 스텝 조절(`setExposureModeCustom`). 상단 LCD는 `device.iso`·`device.exposureDuration` 실시간 센서 판독값을 표시한다. |
+| **실시간 히스토그램** | 프리뷰 `CVPixelBuffer`(32BGRA)를 stride 샘플링해 32빈 Rec.709 휘도 히스토그램을 계산, 뷰파인더 우상단 미니 그래프로 표시(토글 가능). |
+
+---
+
 ## ✨ 주요 기능
 
 ### 1. 두 가지 바디 모드 (즉시 전환)
@@ -50,11 +62,12 @@ projects/RetroLeicaCam/
 │   ├── Models.swift                # 순수 Foundation 로직(필터 파라미터·컬러 매트릭스·크롭·EV·프레임/날짜 메타데이터·레벨 계산)
 │   ├── RetroFilterEngine.swift     # CoreImage/Metal 실시간·고화질 렌더링 파이프라인 (3D LUT, 블룸, 할레이션, 비네팅, 그레인)
 │   ├── RetroOverlayRenderer.swift  # 라이카 하단 워터마크 프레임 · CCD LED 도트 날짜 스탬프 렌더러
-│   ├── CameraManager.swift         # AVFoundation 세션·프리뷰·촬영·저장·AF/AE·회전 동기화·타이머
+│   ├── CameraManager.swift         # AVFoundation 세션·프리뷰·촬영·저장·AF/AE·회전 동기화·타이머·하드웨어 제어
+│   ├── PhysicalApertureBridge.swift # iOS 27 물리 가변 조리개 Objective-C 런타임 셀렉터/KVC 브리지
 │   ├── ContentView.swift           # DSLR 스타일 가로·세로 반응형 UI
 │   └── GalleryImportView.swift     # PhotosPicker 갤러리 가져오기 + 필터/프레임 적용·저장
 ├── Tests/
-│   └── RetroLeicaCamTests.swift    # 단위 테스트 27개 (필터 픽셀 변환, 흑백 채널, 크롭, 프레임/스탬프 레이아웃, EV, 회전/포커스 매핑 등)
+│   └── RetroLeicaCamTests.swift    # 단위 테스트 40개 (필터 픽셀 변환, 크롭, 프레임/스탬프 레이아웃, EV, 회전/포커스 매핑, 물리 조리개·광학 줌·수동 노출·해상도·히스토그램 등)
 └── .github/workflows/build-ios.yml # GitHub Actions 미서명 .ipa 빌드 워크플로
 ```
 
@@ -70,7 +83,7 @@ xcodebuild test -project RetroLeicaCam.xcodeproj -scheme RetroLeicaCam \
 ```
 
 ### Linux Swift 6.1 순수 로직 하네스 (이 저장소 밖 로컬 하네스로 수행)
-이 개발 환경(Linux)에서는 `Models.swift`와 `Tests/RetroLeicaCamTests.swift`를 Swift 6.1 `-swift-version 5`로 컴파일해 **27개 테스트 전부 통과**를 확인했습니다. SwiftUI/AVFoundation/CoreImage 파일은 `swiftc -parse` 문법 검사를 통과했고, iOS 전용 파일(`RetroOverlayRenderer`, `RetroFilterEngine`, `CameraManager`)은 스텁 모듈 기반 타입 체크도 통과했습니다.
+이 개발 환경(Linux)에서는 `Models.swift`와 `Tests/RetroLeicaCamTests.swift`를 Swift 6.1 `-swift-version 5`로 컴파일해 **40개 테스트 전부 통과**를 확인했습니다. SwiftUI/AVFoundation/CoreImage 파일은 `swiftc -parse` 문법 검사를 통과했고, iOS 전용 파일(`PhysicalApertureBridge`, `RetroOverlayRenderer`, `RetroFilterEngine`, `CameraManager`)은 스텁 모듈 기반 타입 체크도 통과했습니다.
 
 단위 테스트가 검증하는 핵심:
 - **필터 픽셀 변환**: STD(중립 회색 균형), VIV(채도/선명도 상승), CHR(깊은 암부·낮은 채도·필름 톤), MONO(모든 채널 일치·고대비), CCD 2004(시안/그린 섀도·따뜻한 하이라이트), SOFT GLOW(강한 블룸·할레이션·하이라이트 리프트), COOL(쿨톤/블루 시프트)
@@ -97,6 +110,7 @@ xcodebuild test -project RetroLeicaCam.xcodeproj -scheme RetroLeicaCam \
 
 ## ⚠️ 알려진 제한
 - 이 개발 환경에는 macOS/Xcode와 실기기가 없어 **Xcode 실빌드·실기기 카메라 동작은 미검증**입니다. CoreImage 필터의 실제 색감/블룸 정도, 카메라 권한 흐름, 플래시·AF 하드웨어 동작은 CI/실기기에서 최종 확인이 필요합니다.
-- 상단 LCD의 셔터스피드/조리개/ISO는 실제 노출계 연동 전까지 **시뮬레이션 값**입니다(`FakeExposureMeter`). EV 보정은 실제 `exposureTargetBias`와 필터 이득에 모두 반영됩니다.
+- iOS 27 전용 물리 조리개 API는 런타임 셀렉터/KVC 브리지로만 접근하므로 Xcode SDK 버전과 무관하게 빌드되지만, 실제 물리 조리개 동작은 iPhone 18 Pro(iOS 27+) 실기기에서만 검증할 수 있습니다. 미지원 기기에서는 `SIM` 소프트웨어 보케로 동작합니다.
+- 상단 LCD의 셔터스피드/조리개/ISO는 실시간 센서 판독(`device.iso`, `device.exposureDuration`)이 들어오기 전까지 **시뮬레이션 값**(`FakeExposureMeter`)으로 표시됩니다. EV 보정은 실제 `exposureTargetBias`와 필터 이득에 모두 반영됩니다.
 - 라이카 프레임라인은 뷰파인더 오버레이(저장본 미포함), 하단 워터마크 프레임과 CCD 날짜 스탬프는 저장본에 각인됩니다.
 - `Grain`/`Vignette`는 CCD 모드 전용 설정이며 LEICA 모드에서는 Q 메뉴에서 흐리게 표시됩니다.

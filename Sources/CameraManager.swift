@@ -2,6 +2,7 @@ import Foundation
 import Combine
 import AVFoundation
 import CoreMedia
+import CoreVideo
 import QuartzCore
 import UIKit
 import Photos
@@ -49,6 +50,18 @@ final class CameraManager: NSObject, ObservableObject {
     @Published var cameraUnavailable = false
     @Published var statusMessage: String?
     @Published var isProcessing = false
+    /// 실시간 센서 판독값 (device.iso / device.exposureDuration) — 상단 LCD 실시간 표시용
+    @Published var liveExposure: LiveExposureReading?
+    /// 프리뷰 프레임에서 계산한 32빈 휘도 히스토그램
+    @Published var histogram: LuminanceHistogram?
+    /// 현재 활성 기기(24mm 메인)가 실제 물리 가변 조리개 제어를 지원하는지 여부
+    @Published var physicalApertureSupported = false
+    /// 기기가 노출한 실제 물리 조리개 스톱 목록
+    @Published var supportedPhysicalApertures: [PhysicalAperture] = []
+    /// 활성 포맷이 지원하는 최대 해상도 (MP)
+    @Published var maxPhotoMegapixels: Double = 12
+    /// 현재 기기에서 선택 가능한 광학 줌 단계
+    @Published var availableZoomLevels: [OpticalZoomLevel] = OpticalZoomLevel.allCases
 
     private let session = AVCaptureSession()
     private let sessionQueue = DispatchQueue(label: "com.retroleicacam.session")
@@ -65,6 +78,12 @@ final class CameraManager: NSObject, ObservableObject {
     private var isRenderingFrame = false
     private var lastPreviewTimestamp: CFTimeInterval = 0
     private let previewInterval: CFTimeInterval = 1.0 / 24.0
+    private var lastExposurePollTimestamp: CFTimeInterval = 0
+    private let exposurePollInterval: CFTimeInterval = 0.2
+
+    private let capabilityLock = NSLock()
+    private var physicalApertureSupportedStorage = false
+    private var maxPhotoMegapixelsStorage: Double = 12
 
     private var pendingPhotoSettings: RetroSettings?
     private var pendingPhotoTimestamp: Date?
@@ -115,6 +134,12 @@ final class CameraManager: NSObject, ObservableObject {
         focusPointLock.unlock()
     }
 
+    private var currentPhysicalApertureSupported: Bool {
+        capabilityLock.lock()
+        defer { capabilityLock.unlock() }
+        return physicalApertureSupportedStorage
+    }
+
     private func settingsDidChange(from oldValue: RetroSettings) {
         snapshotLock.lock()
         snapshotStorage = settings
@@ -138,6 +163,52 @@ final class CameraManager: NSObject, ObservableObject {
             sessionQueue.async { [weak self] in
                 self?.applyTorch()
             }
+        }
+        // iPhone 18 Pro 하드웨어 스펙: 광학 줌 전환
+        if oldValue.zoomLevel != settings.zoomLevel {
+            let level = settings.zoomLevel
+            sessionQueue.async { [weak self] in
+                self?.applyZoom(level)
+            }
+            applyPhysicalApertureFallbackIfNeeded()
+        }
+        // 물리 가변 조리개 선택/폴백
+        if oldValue.physicalAperture != settings.physicalAperture {
+            applyPhysicalApertureFallbackIfNeeded()
+            sessionQueue.async { [weak self] in
+                self?.applyExposureControl()
+            }
+        }
+        // 수동 노출(AUTO / M) · 셔터스피드 · ISO
+        if oldValue.exposureMode != settings.exposureMode
+            || abs(oldValue.manualShutterSeconds - settings.manualShutterSeconds) > 1e-9
+            || abs(oldValue.manualISO - settings.manualISO) > 0.0001 {
+            sessionQueue.async { [weak self] in
+                self?.applyExposureControl()
+            }
+        }
+        // 고해상도 촬영 (12MP / 24MP / 48MP)
+        if oldValue.photoResolution != settings.photoResolution {
+            sessionQueue.async { [weak self] in
+                self?.applyPhotoResolution()
+            }
+        }
+    }
+
+    /// 물리 조리개를 지원하지 않는 렌즈/기기(예: 1x 외 줌, 전면 카메라, 구형 아이폰)에서는
+    /// 선택한 물리 조리개에 맞는 소프트웨어 보케(SIM)로 자동 폴백한다.
+    private func applyPhysicalApertureFallbackIfNeeded() {
+        let snapshot = settings
+        guard snapshot.physicalAperture != .auto else { return }
+        let effectiveSupport = currentPhysicalApertureSupported
+            && snapshot.zoomLevel.supportsPhysicalVariableAperture
+            && snapshot.cameraPosition == .back
+        guard !effectiveSupport else { return }
+        let fallback = snapshot.physicalAperture.suggestedBokehFallback
+        guard snapshot.apertureBlur != fallback else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.settings.apertureBlur != fallback else { return }
+            self.settings.apertureBlur = fallback
         }
     }
 
@@ -261,14 +332,21 @@ final class CameraManager: NSObject, ObservableObject {
     // MARK: - Session Configuration
 
     private static func makeDevice(position: AVCaptureDevice.Position) -> AVCaptureDevice? {
-        if let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: position) {
-            return device
-        }
+        // 멀티 렌즈(0.5x Ultra Wide ~ 4x/8x Telephoto)를 한 세션에서 전환할 수 있도록
+        // 후면은 Triple → DualWide → Dual → WideAngle 순으로 우선 탐색한다.
         let types: [AVCaptureDevice.DeviceType] = position == .front
             ? [.builtInTrueDepthCamera, .builtInWideAngleCamera]
-            : [.builtInDualWideCamera, .builtInDualCamera, .builtInWideAngleCamera]
+            : [.builtInTripleCamera, .builtInDualWideCamera, .builtInDualCamera, .builtInWideAngleCamera]
         let discovery = AVCaptureDevice.DiscoverySession(deviceTypes: types, mediaType: .video, position: position)
-        return discovery.devices.first
+        for type in types {
+            if let device = discovery.devices.first(where: { $0.deviceType == type }) {
+                return device
+            }
+        }
+        if let first = discovery.devices.first {
+            return first
+        }
+        return AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: position)
     }
 
     private func configureSession(position: CameraPosition, orientation: InterfaceOrientation, exposureEV: Double) {
@@ -289,6 +367,8 @@ final class CameraManager: NSObject, ObservableObject {
         if !session.outputs.contains(photoOutput), session.canAddOutput(photoOutput) {
             session.addOutput(photoOutput)
         }
+        // 활성 기기의 물리 조리개 · 최대 해상도 · 광학 줌 범위를 탐색한다.
+        probeCapabilities(for: device)
         // 아웃포커싱 보케용 깊이 데이터: 지원되는 기기·렌즈일 때만 안전하게 활성화한다.
         if session.outputs.contains(photoOutput) {
             if photoOutput.isDepthDataDeliverySupported {
@@ -311,6 +391,7 @@ final class CameraManager: NSObject, ObservableObject {
 
         DispatchQueue.main.async { self.cameraUnavailable = false }
         applyExposureBias(exposureEV)
+        applyDeviceHardwareSettings()
     }
 
     private func configureConnections(position: CameraPosition, orientation: InterfaceOrientation) {
@@ -364,10 +445,171 @@ final class CameraManager: NSObject, ObservableObject {
                 photoOutput.isDepthDataDeliveryEnabled = false
             }
         }
+        if let device = activeDevice {
+            probeCapabilities(for: device)
+        }
         session.commitConfiguration()
         applyExposureBias(exposureEV)
         // 전·후면 카메라 전환 후 유효 토치 상태를 다시 적용한다(전면이면 자동 off).
         applyTorch()
+        applyDeviceHardwareSettings()
+        // 전면/다른 렌즈로 바뀌어 물리 조리개를 못 쓰게 되면 소프트웨어 보케(SIM)로 폴백한다.
+        DispatchQueue.main.async { [weak self] in
+            self?.applyPhysicalApertureFallbackIfNeeded()
+        }
+    }
+
+    // MARK: - iPhone 18 Pro Hardware (Variable Aperture · Zoom · High-Res · Manual Exposure)
+
+    /// 활성 기기의 물리 조리개 지원 여부·지원 조리개 스톱·최대 해상도·광학 줌 범위를 탐색한다.
+    /// 반드시 sessionQueue에서 호출한다.
+    private func probeCapabilities(for device: AVCaptureDevice) {
+        let isBack = device.position == .back
+        let apertureSupported = isBack && PhysicalApertureBridge.isSupported(by: device)
+        let apertureStops = apertureSupported ? PhysicalApertureBridge.availableApertures(on: device) : []
+
+        let supportedDimensions = Self.photoDimensions(from: device.activeFormat.supportedMaxPhotoDimensions)
+        let maxMP = supportedDimensions.map { $0.megapixels }.max() ?? 12
+
+        let minZoom = Double(device.minAvailableVideoZoomFactor)
+        let maxZoom = Double(device.maxAvailableVideoZoomFactor)
+        let levels = OpticalZoomLevel.availableLevels(minZoom: minZoom, maxZoom: maxZoom)
+
+        capabilityLock.lock()
+        physicalApertureSupportedStorage = apertureSupported
+        maxPhotoMegapixelsStorage = maxMP
+        capabilityLock.unlock()
+
+        DispatchQueue.main.async {
+            self.physicalApertureSupported = apertureSupported
+            self.supportedPhysicalApertures = apertureStops
+            self.maxPhotoMegapixels = maxMP
+            self.availableZoomLevels = levels.isEmpty ? [.x1] : levels
+        }
+    }
+
+    private static func photoDimensions(from dimensions: [CMVideoDimensions]) -> [PhotoDimensions] {
+        dimensions.map { PhotoDimensions(width: Int($0.width), height: Int($0.height)) }
+    }
+
+    /// 세션 구성/전환 직후 광학 줌·노출/조리개·해상도 설정을 현재 설정값으로 다시 적용한다.
+    private func applyDeviceHardwareSettings() {
+        let snapshot = currentSettingsSnapshot
+        applyZoom(snapshot.zoomLevel)
+        applyExposureControl()
+        applyPhotoResolution()
+    }
+
+    /// 선택한 광학 줌 단계를 `videoZoomFactor`로 적용한다.
+    /// 가상 멀티카메라의 광학 전환 지점(`virtualDeviceSwitchOverVideoZoomFactors`)에 가까우면 그 지점으로 스냅한다.
+    private func applyZoom(_ level: OpticalZoomLevel) {
+        guard let device = activeDevice else { return }
+        let minZoom = Double(device.minAvailableVideoZoomFactor)
+        let maxZoom = Double(device.maxAvailableVideoZoomFactor)
+        let switchFactors = device.virtualDeviceSwitchOverVideoZoomFactors.map { $0.doubleValue }
+        let target = OpticalZoomMapping.resolvedZoomFactor(
+            for: level,
+            switchOverFactors: switchFactors,
+            minZoom: minZoom,
+            maxZoom: maxZoom
+        )
+        guard device.videoZoomFactor != CGFloat(target) else { return }
+        do {
+            try device.lockForConfiguration()
+            device.videoZoomFactor = CGFloat(target)
+            device.unlockForConfiguration()
+        } catch {
+            // 시뮬레이터/일부 기기에서는 줌 제어를 지원하지 않을 수 있으므로 무시한다.
+        }
+    }
+
+    /// 수동 노출(AUTO / M)과 물리 가변 조리개를 적용한다.
+    /// - 물리 조리개가 지원되고 선택돼 있으면 iOS 27 셀렉터(`setExposureModeCustomWithDuration:iso:lensAperture:completionHandler:`)를
+    ///   런타임 브리지로 호출한다(미지원 기기에서는 표준 `setExposureModeCustom(duration:iso:)`로 폴백).
+    private func applyExposureControl() {
+        guard let device = activeDevice else { return }
+        let snapshot = currentSettingsSnapshot
+        let isManual = snapshot.exposureMode == .manual
+        let physical = snapshot.physicalAperture
+        let physicalEffective = currentPhysicalApertureSupported
+            && physical != .auto
+            && snapshot.zoomLevel.supportsPhysicalVariableAperture
+            && snapshot.cameraPosition == .back
+
+        do {
+            try device.lockForConfiguration()
+        } catch {
+            return
+        }
+
+        // 1) AUTO 노출 + AUTO 조리개 → 연속 자동 노출
+        if !isManual && !physicalEffective {
+            if device.isExposureModeSupported(.continuousAutoExposure) {
+                device.exposureMode = .continuousAutoExposure
+            }
+            device.unlockForConfiguration()
+            return
+        }
+
+        // 2) 목표 셔터스피드 / ISO (자동 노출에서 물리 조리개만 고정할 때는 현재 센서값을 유지)
+        let durationSeconds: Double
+        let isoValue: Float
+        if isManual {
+            durationSeconds = ManualExposure.clampedShutter(snapshot.manualShutterSeconds)
+            isoValue = Float(ManualExposure.clampedISO(snapshot.manualISO))
+        } else {
+            let currentSeconds = CMTimeGetSeconds(device.exposureDuration)
+            durationSeconds = currentSeconds.isFinite && currentSeconds > 0 ? currentSeconds : 1.0 / 125.0
+            isoValue = device.iso > 0 ? device.iso : 100
+        }
+        let duration = CMTimeMakeWithSeconds(durationSeconds, preferredTimescale: 1_000_000)
+
+        // 3) 실제 물리 가변 조리개 적용 (실기기 iOS 27+)
+        if physicalEffective, let fNumber = physical.fNumber {
+            let applied = PhysicalApertureBridge.apply(
+                aperture: Float(fNumber),
+                duration: duration,
+                iso: isoValue,
+                on: device
+            )
+            if applied {
+                device.unlockForConfiguration()
+                return
+            }
+        }
+
+        // 4) 폴백: 표준 수동 노출 또는 자동 노출
+        if isManual {
+            device.setExposureModeCustom(duration: duration, iso: isoValue, completionHandler: nil)
+        } else if device.isExposureModeSupported(.continuousAutoExposure) {
+            device.exposureMode = .continuousAutoExposure
+        }
+        device.unlockForConfiguration()
+    }
+
+    /// 선택한 해상도(12/24/48MP)를 활성 포맷이 지원하는 최대 사진 크기 안에서 클램프해 적용한다.
+    private func applyPhotoResolution() {
+        guard let device = activeDevice, session.outputs.contains(photoOutput) else { return }
+        let supported = Self.photoDimensions(from: device.activeFormat.supportedMaxPhotoDimensions)
+        let desired = currentSettingsSnapshot.photoResolution
+        guard let selected = PhotoResolutionPolicy.selectDimensions(desired, from: supported) else { return }
+        let target = CMVideoDimensions(width: Int32(selected.width), height: Int32(selected.height))
+        if photoOutput.maxPhotoDimensions.width != target.width || photoOutput.maxPhotoDimensions.height != target.height {
+            photoOutput.maxPhotoDimensions = target
+        }
+    }
+
+    /// `device.iso` / `device.exposureDuration`를 읽어 상단 LCD 실시간 판독값을 갱신한다.
+    private func publishLiveExposure() {
+        guard let device = activeDevice else { return }
+        let isoValue = Double(device.iso)
+        let seconds = CMTimeGetSeconds(device.exposureDuration)
+        guard isoValue > 0, seconds.isFinite, seconds > 0 else { return }
+        let manual = currentSettingsSnapshot.exposureMode == .manual
+        let reading = LiveExposureReading(iso: isoValue, shutterSeconds: seconds, isManual: manual)
+        DispatchQueue.main.async { [weak self] in
+            self?.liveExposure = reading
+        }
     }
 
     // MARK: - Torch (지속광 라이트)
@@ -482,6 +724,11 @@ final class CameraManager: NSObject, ObservableObject {
             // 깊이 데이터 전달이 활성화된 경우에만 사진 설정에도 요청한다(미지원 시 false 유지).
             if self.photoOutput.isDepthDataDeliveryEnabled {
                 photoSettings.isDepthDataDeliveryEnabled = true
+            }
+            // 고해상도 촬영(24MP/48MP): 출력에 설정한 최대 사진 크기를 촬영 설정에도 반영한다.
+            let maxDimensions = self.photoOutput.maxPhotoDimensions
+            if maxDimensions.width > 0 && maxDimensions.height > 0 {
+                photoSettings.maxPhotoDimensions = maxDimensions
             }
             self.photoOutput.capturePhoto(with: photoSettings, delegate: self)
         }
@@ -669,6 +916,22 @@ extension CameraManager: AVCaptureVideoDataOutputSampleBufferDelegate {
 
         let snapshot = currentSettingsSnapshot
         let focusPoint = currentFocusPointSnapshot
+
+        // 실시간 노출 히스토그램: 프리뷰 프레임(32BGRA)에서 가벼운 stride 샘플링으로 32빈 계산
+        if snapshot.histogramEnabled, let computed = Self.makeHistogram(from: pixelBuffer) {
+            DispatchQueue.main.async { [weak self] in
+                self?.histogram = computed
+            }
+        }
+
+        // 실시간 센서 ISO / 셔터스피드 판독 (0.2초 간격)
+        if now - lastExposurePollTimestamp >= exposurePollInterval {
+            lastExposurePollTimestamp = now
+            sessionQueue.async { [weak self] in
+                self?.publishLiveExposure()
+            }
+        }
+
         let image = engine.renderPreview(
             pixelBuffer: pixelBuffer,
             settings: snapshot,
@@ -681,5 +944,23 @@ extension CameraManager: AVCaptureVideoDataOutputSampleBufferDelegate {
             }
             self?.isRenderingFrame = false
         }
+    }
+
+    /// 32BGRA `CVPixelBuffer`에서 32빈 휘도 히스토그램을 계산한다.
+    private static func makeHistogram(from pixelBuffer: CVPixelBuffer) -> LuminanceHistogram? {
+        _ = CVPixelBufferLockBaseAddress(pixelBuffer, .readOnly)
+        defer { _ = CVPixelBufferUnlockBaseAddress(pixelBuffer, .readOnly) }
+        guard let base = CVPixelBufferGetBaseAddress(pixelBuffer) else { return nil }
+        let width = CVPixelBufferGetWidth(pixelBuffer)
+        let height = CVPixelBufferGetHeight(pixelBuffer)
+        let bytesPerRow = CVPixelBufferGetBytesPerRow(pixelBuffer)
+        let bytes = base.assumingMemoryBound(to: UInt8.self)
+        return HistogramCalculator.compute(
+            fromBGRA: bytes,
+            width: width,
+            height: height,
+            bytesPerRow: bytesPerRow,
+            sampleStride: 16
+        )
     }
 }

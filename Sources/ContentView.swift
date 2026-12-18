@@ -1,0 +1,1405 @@
+import SwiftUI
+import CoreMotion
+import UIKit
+
+// MARK: - Theme
+
+enum RetroTheme {
+    static let bodyBlack = Color(hex: 0x0B0B0C)
+    static let panel = Color(hex: 0x161618)
+    static let deckTop = Color(hex: 0x1D1E21)
+    static let deckBottom = Color(hex: 0x101113)
+    static let lcdBright = Color(hex: 0xFFF4DC)
+    static let lcdAmber = Color(hex: 0xFF8A1E)
+    static let lcdDim = Color(hex: 0x8C7B62)
+    static let leicaRed = Color(hex: 0xD92B2B)
+    static let amber = Color(hex: 0xFF8A1E)
+    static let paperWhite = Color(hex: 0xF4F1EA)
+    static let textDim = Color(hex: 0x9A9C9F)
+}
+
+extension Color {
+    init(hex: UInt32, opacity: Double = 1.0) {
+        let r = Double((hex >> 16) & 0xFF) / 255.0
+        let g = Double((hex >> 8) & 0xFF) / 255.0
+        let b = Double(hex & 0xFF) / 255.0
+        self.init(.sRGB, red: r, green: g, blue: b, opacity: opacity)
+    }
+}
+
+struct DownTriangle: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.move(to: CGPoint(x: rect.minX, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.midX, y: rect.maxY))
+        path.closeSubpath()
+        return path
+    }
+}
+
+// MARK: - Horizon Level Monitor
+
+final class HorizonLevelMonitor: ObservableObject {
+    @Published var roll: Double = 0
+    private let motionManager = CMMotionManager()
+
+    func start() {
+        guard motionManager.isDeviceMotionAvailable else { return }
+        motionManager.deviceMotionUpdateInterval = 1.0 / 30.0
+        motionManager.startDeviceMotionUpdates(to: .main) { [weak self] motion, _ in
+            guard let motion = motion else { return }
+            let gravity = motion.gravity
+            self?.roll = atan2(gravity.x, -gravity.y)
+        }
+    }
+
+    func stop() {
+        motionManager.stopDeviceMotionUpdates()
+    }
+}
+
+// MARK: - Root ContentView (Portrait / Landscape Responsive DSLR Layout)
+
+struct ContentView: View {
+    @StateObject private var camera = CameraManager()
+    @StateObject private var level = HorizonLevelMonitor()
+    @State private var showGallery = false
+
+    var body: some View {
+        GeometryReader { geo in
+            let isLandscape = geo.size.width > geo.size.height
+            Group {
+                if isLandscape {
+                    landscapeLayout(size: geo.size)
+                } else {
+                    portraitLayout(size: geo.size)
+                }
+            }
+            .frame(width: geo.size.width, height: geo.size.height)
+            .overlay(alignment: .top) {
+                if let message = camera.statusMessage {
+                    Text(message)
+                        .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                        .foregroundColor(RetroTheme.bodyBlack)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(Capsule().fill(RetroTheme.amber))
+                        .padding(.top, isLandscape ? 8 : 66)
+                        .transition(.opacity)
+                }
+            }
+            .onAppear {
+                camera.start()
+                level.start()
+                camera.syncInterfaceOrientation()
+            }
+            .onChange(of: isLandscape) { _ in
+                camera.syncInterfaceOrientation()
+            }
+            .onDisappear {
+                camera.stop()
+                level.stop()
+            }
+        }
+        .background(RetroTheme.bodyBlack.ignoresSafeArea())
+        .preferredColorScheme(.dark)
+        .statusBarHidden(true)
+        .sheet(isPresented: $showGallery) {
+            GalleryImportView(camera: camera)
+        }
+        .alert("카메라 권한 필요", isPresented: $camera.permissionDenied) {
+            Button("설정으로 이동") {
+                if let url = URL(string: UIApplication.openSettingsURLString) {
+                    UIApplication.shared.open(url)
+                }
+            }
+            Button("취소", role: .cancel) {}
+        } message: {
+            Text("RetroLeicaCam 이 카메라를 사용할 수 있도록 설정에서 권한을 허용해 주세요.")
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIDevice.orientationDidChangeNotification)) { _ in
+            camera.syncInterfaceOrientation()
+        }
+    }
+
+    // 세로: 상단 LCD 바 → 광학 뷰파인더 → 하단 물리 다이얼 컨트롤 데크
+    private func portraitLayout(size: CGSize) -> some View {
+        let lcdHeight: CGFloat = 56
+        let deckHeight: CGFloat = 286
+        let viewfinderHeight = max(170, size.height - lcdHeight - deckHeight - 24)
+        return VStack(spacing: 6) {
+            DslrTopLCDBarView(camera: camera)
+                .frame(height: lcdHeight)
+            ViewfinderContainer(camera: camera, level: level, isLandscape: false)
+                .frame(height: viewfinderHeight)
+            ControlDeckView(camera: camera, showGallery: $showGallery, isLandscape: false)
+                .frame(height: deckHeight)
+        }
+        .padding(.horizontal, 8)
+        .padding(.top, 2)
+        .padding(.bottom, 4)
+    }
+
+    // 가로: 좌측(상단 LCD + 뷰파인더) / 우측 세로 컨트롤 데크 (실제 카메라를 가로로 쥔 느낌)
+    private func landscapeLayout(size: CGSize) -> some View {
+        let deckWidth: CGFloat = 252
+        let lcdHeight: CGFloat = 50
+        let leftWidth = max(200, size.width - deckWidth - 24)
+        let viewfinderHeight = max(140, size.height - lcdHeight - 14)
+        return HStack(spacing: 8) {
+            VStack(spacing: 6) {
+                DslrTopLCDBarView(camera: camera)
+                    .frame(height: lcdHeight)
+                ViewfinderContainer(camera: camera, level: level, isLandscape: true)
+                    .frame(height: viewfinderHeight)
+            }
+            .frame(width: leftWidth)
+            ControlDeckView(camera: camera, showGallery: $showGallery, isLandscape: true)
+                .frame(width: deckWidth)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+    }
+}
+
+// MARK: - Top DSLR Info LCD Bar
+
+struct DslrTopLCDBarView: View {
+    @ObservedObject var camera: CameraManager
+
+    var body: some View {
+        let settings = camera.settings
+        let readout = FakeExposureMeter.readout(for: settings)
+        let accent = settings.bodyMode == .leica ? RetroTheme.leicaRed : RetroTheme.amber
+
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 7) {
+                HStack(spacing: 5) {
+                    Circle()
+                        .fill(accent)
+                        .frame(width: 7, height: 7)
+                    Text(readout.bodyBadgeText)
+                        .font(.system(size: 11.5, weight: .heavy, design: .monospaced))
+                        .foregroundColor(RetroTheme.lcdBright)
+                        .lineLimit(1)
+                }
+                Text(readout.filterText + (settings.bodyMode == .leica ? " · \(settings.focalLength.label)" : ""))
+                    .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                    .foregroundColor(RetroTheme.lcdAmber)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                Spacer(minLength: 2)
+                Text(readout.evText)
+                    .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                    .foregroundColor(abs(settings.exposureEV) > 0.001 ? RetroTheme.lcdAmber : RetroTheme.lcdDim)
+                    .lineLimit(1)
+                HStack(spacing: 5) {
+                    lcdStatusIcon(
+                        systemName: settings.timer == .off ? "timer" : "timer.circle.fill",
+                        text: settings.timer == .off ? nil : settings.timer.lcdText,
+                        active: settings.timer != .off,
+                        accent: RetroTheme.lcdAmber
+                    )
+                    lcdStatusIcon(
+                        systemName: settings.flashMode.symbolName,
+                        text: settings.flashMode == .auto ? "A" : nil,
+                        active: settings.flashMode != .off,
+                        accent: RetroTheme.lcdAmber
+                    )
+                    Image(systemName: settings.overlayStampEnabled ? "captions.bubble.fill" : "captions.bubble")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundColor(settings.overlayStampEnabled ? RetroTheme.lcdAmber : RetroTheme.lcdDim)
+                }
+            }
+
+            HStack(spacing: 8) {
+                HStack(spacing: 8) {
+                    Text(readout.shutterText)
+                    Text(readout.apertureText)
+                    Text(readout.isoText)
+                }
+                .font(.system(size: 12, weight: .bold, design: .monospaced))
+                .foregroundColor(RetroTheme.lcdBright)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+
+                Spacer(minLength: 2)
+
+                Text("▭ \(readout.ratioText)")
+                    .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                    .foregroundColor(RetroTheme.lcdAmber)
+
+                if settings.bodyMode == .leica {
+                    HStack(spacing: 4) {
+                        ForEach(LeicaFocalLength.allCases) { focal in
+                            Text("\(focal.rawValue)")
+                                .font(.system(size: 9.5, weight: settings.focalLength == focal ? .heavy : .medium, design: .monospaced))
+                                .foregroundColor(settings.focalLength == focal ? RetroTheme.bodyBlack : RetroTheme.lcdDim)
+                                .padding(.horizontal, 4)
+                                .padding(.vertical, 1.5)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 2)
+                                        .fill(settings.focalLength == focal ? RetroTheme.lcdAmber : Color.clear)
+                                )
+                        }
+                    }
+                } else {
+                    Text(settings.ccdDateStampEnabled ? "DATE \(DateStampFormatter.yearBadgeTitle(for: Date(), calendar: DateStampFormatter.defaultCalendar()))" : "DATE OFF")
+                        .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
+                        .foregroundColor(settings.ccdDateStampEnabled ? RetroTheme.lcdAmber : RetroTheme.lcdDim)
+                }
+            }
+        }
+        .padding(.horizontal, 11)
+        .padding(.vertical, 6)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 5)
+                .fill(
+                    LinearGradient(
+                        colors: [Color(hex: 0x15180F), Color(hex: 0x0B0D09)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 5)
+                .stroke(Color(hex: 0x3B3F33), lineWidth: 1)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 3)
+                .stroke(RetroTheme.lcdAmber.opacity(0.14), lineWidth: 0.6)
+                .padding(2.5)
+        )
+    }
+
+    @ViewBuilder
+    private func lcdStatusIcon(systemName: String, text: String?, active: Bool, accent: Color) -> some View {
+        HStack(spacing: 2) {
+            Image(systemName: systemName)
+                .font(.system(size: 10, weight: .semibold))
+            if let text = text {
+                Text(text)
+                    .font(.system(size: 8.5, weight: .bold, design: .monospaced))
+            }
+        }
+        .foregroundColor(active ? accent : RetroTheme.lcdDim)
+    }
+}
+
+// MARK: - Optical Viewfinder
+
+struct ViewfinderContainer: View {
+    @ObservedObject var camera: CameraManager
+    @ObservedObject var level: HorizonLevelMonitor
+    let isLandscape: Bool
+
+    var body: some View {
+        let settings = camera.settings
+        let ratio = CGFloat(settings.aspectRatio.displayAspect(isLandscape: isLandscape))
+        GeometryReader { geo in
+            let container = geo.size
+            let fitted = Self.fittedSize(container: container, ratio: ratio)
+            ZStack {
+                RoundedRectangle(cornerRadius: 4).fill(Color.black)
+
+                ZStack {
+                    if let image = camera.previewImage {
+                        Image(uiImage: image)
+                            .resizable()
+                            .scaledToFill()
+                            .frame(width: fitted.width, height: fitted.height)
+                            .clipped()
+                    } else {
+                        placeholderView(size: fitted)
+                    }
+
+                    GeometryReader { vg in
+                        let size = vg.size
+                        ZStack {
+                            if settings.leicaGridEnabled {
+                                RuleOfThirdsOverlay()
+                            }
+                            if settings.bodyMode == .leica && settings.leicaFrameLinesEnabled {
+                                FrameLineOverlayView(focalLength: settings.focalLength)
+                            }
+                            if settings.leicaHorizonEnabled {
+                                VStack {
+                                    Spacer()
+                                    ElectronicLevelBarView(
+                                        roll: level.roll,
+                                        isLandscape: isLandscape,
+                                        isActive: true
+                                    )
+                                    .padding(.bottom, levelBottomPadding(size: size, settings: settings))
+                                }
+                            }
+                            AFPointReticleView()
+                            if let point = camera.focusPoint {
+                                TapFocusBoxView(point: point, size: size)
+                            }
+                            VStack {
+                                HStack {
+                                    modeChip(settings: settings)
+                                    Spacer()
+                                }
+                                Spacer()
+                            }
+                            .padding(9)
+                            if settings.bodyMode == .leica && settings.leicaWatermarkEnabled {
+                                LeicaFooterPreviewView(settings: settings, size: size)
+                            }
+                            if settings.bodyMode == .ccd && settings.ccdDateStampEnabled {
+                                DateStampPreviewView(settings: settings, size: size)
+                            }
+                            if let remaining = camera.countdownRemaining {
+                                CountdownOverlayView(remaining: remaining)
+                            }
+                            if camera.isProcessing {
+                                VStack {
+                                    Spacer()
+                                    HStack(spacing: 6) {
+                                        ProgressView()
+                                            .tint(RetroTheme.amber)
+                                            .scaleEffect(0.75)
+                                        Text("PROCESSING")
+                                            .font(.system(size: 9, weight: .bold, design: .monospaced))
+                                            .tracking(1.0)
+                                            .foregroundColor(RetroTheme.lcdBright)
+                                    }
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 5)
+                                    .background(RoundedRectangle(cornerRadius: 4).fill(Color.black.opacity(0.6)))
+                                    .padding(.bottom, 12)
+                                }
+                                .allowsHitTesting(false)
+                            }
+                        }
+                    }
+
+                    // 탭 투 포커스
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .gesture(
+                            SpatialTapGesture()
+                                .onEnded { value in
+                                    let x = Double(value.location.x / max(1, fitted.width))
+                                    let y = Double(value.location.y / max(1, fitted.height))
+                                    camera.tapToFocus(atNormalized: CGPoint(x: min(1, max(0, x)), y: min(1, max(0, y))))
+                                }
+                        )
+                }
+                .frame(width: fitted.width, height: fitted.height)
+                .clipped()
+                .clipShape(RoundedRectangle(cornerRadius: 3))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 3)
+                        .stroke(Color(hex: 0x2B2C30), lineWidth: 1.5)
+                )
+                .position(x: container.width / 2, y: container.height / 2)
+            }
+        }
+        .background(Color(hex: 0x070708))
+        .clipShape(RoundedRectangle(cornerRadius: 6))
+        .overlay(
+            RoundedRectangle(cornerRadius: 6)
+                .stroke(Color(hex: 0x25262A), lineWidth: 1)
+        )
+    }
+
+    static func fittedSize(container: CGSize, ratio: CGFloat) -> CGSize {
+        guard container.width > 1, container.height > 1, ratio > 0 else {
+            return CGSize(width: 1, height: 1)
+        }
+        if container.width / container.height > ratio {
+            let h = container.height
+            return CGSize(width: h * ratio, height: h)
+        } else {
+            let w = container.width
+            return CGSize(width: w, height: w / ratio)
+        }
+    }
+
+    private func levelBottomPadding(size: CGSize, settings: RetroSettings) -> CGFloat {
+        if settings.bodyMode == .leica && settings.leicaWatermarkEnabled {
+            return max(28, size.width * 0.115) + 8
+        }
+        return size.height * 0.115
+    }
+
+    @ViewBuilder
+    private func placeholderView(size: CGSize) -> some View {
+        ZStack {
+            Color(hex: 0x0B0C0E)
+            VStack(spacing: 6) {
+                Image(systemName: camera.permissionDenied ? "camera.fill" : "camera.aperture")
+                    .font(.system(size: 24, weight: .light))
+                    .foregroundColor(RetroTheme.amber.opacity(0.7))
+                Text(camera.permissionDenied ? "카메라 권한이 필요합니다" : (camera.cameraUnavailable ? "카메라를 찾을 수 없습니다" : "VIEWFINDER READY…"))
+                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                    .tracking(1.5)
+                    .foregroundColor(RetroTheme.textDim)
+            }
+        }
+        .frame(width: size.width, height: size.height)
+    }
+
+    private func modeChip(settings: RetroSettings) -> some View {
+        HStack(spacing: 5) {
+            Circle()
+                .fill(settings.bodyMode == .leica ? RetroTheme.leicaRed : RetroTheme.amber)
+                .frame(width: 5, height: 5)
+            Text(settings.bodyMode == .leica
+                 ? "LEICA M · \(settings.leicaPreset.rawValue) \(settings.focalLength.label)"
+                 : "CCD 2004 · \(settings.ccdPreset.displayTitle)")
+                .font(.system(size: 8.5, weight: .bold, design: .monospaced))
+                .tracking(0.4)
+                .foregroundColor(RetroTheme.lcdBright.opacity(0.92))
+                .lineLimit(1)
+        }
+        .padding(.horizontal, 7)
+        .padding(.vertical, 4)
+        .background(RoundedRectangle(cornerRadius: 3).fill(Color.black.opacity(0.45)))
+        .allowsHitTesting(false)
+    }
+}
+
+// MARK: - Viewfinder Overlays
+
+struct FrameLineOverlayView: View {
+    let focalLength: LeicaFocalLength
+
+    var body: some View {
+        GeometryReader { geo in
+            let inset = CGFloat(focalLength.frameLineInsetFraction) * min(geo.size.width, geo.size.height)
+            let rect = CGRect(
+                x: inset,
+                y: inset,
+                width: max(10, geo.size.width - inset * 2),
+                height: max(10, geo.size.height - inset * 2)
+            )
+            ZStack {
+                Path { path in
+                    path.addRect(rect)
+                }
+                .stroke(Color.white.opacity(0.36), lineWidth: 0.8)
+
+                Path { path in
+                    let arm = min(rect.width, rect.height) * 0.11
+                    path.move(to: CGPoint(x: rect.minX, y: rect.minY + arm))
+                    path.addLine(to: CGPoint(x: rect.minX, y: rect.minY))
+                    path.addLine(to: CGPoint(x: rect.minX + arm, y: rect.minY))
+
+                    path.move(to: CGPoint(x: rect.maxX - arm, y: rect.minY))
+                    path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
+                    path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY + arm))
+
+                    path.move(to: CGPoint(x: rect.maxX, y: rect.maxY - arm))
+                    path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
+                    path.addLine(to: CGPoint(x: rect.maxX - arm, y: rect.maxY))
+
+                    path.move(to: CGPoint(x: rect.minX + arm, y: rect.maxY))
+                    path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
+                    path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY - arm))
+                }
+                .stroke(Color.white.opacity(0.94), style: StrokeStyle(lineWidth: 1.6, lineCap: .square, lineJoin: .miter))
+                .shadow(color: .black.opacity(0.45), radius: 1, x: 0, y: 0.5)
+
+                Text(focalLength.label)
+                    .font(.system(size: 9, weight: .bold, design: .monospaced))
+                    .foregroundColor(.white.opacity(0.9))
+                    .position(x: rect.minX + 18, y: rect.maxY - 10)
+            }
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+struct RuleOfThirdsOverlay: View {
+    var body: some View {
+        GeometryReader { geo in
+            Path { path in
+                let w = geo.size.width
+                let h = geo.size.height
+                for index in 1...2 {
+                    let x = w * CGFloat(index) / 3.0
+                    path.move(to: CGPoint(x: x, y: 0))
+                    path.addLine(to: CGPoint(x: x, y: h))
+                    let y = h * CGFloat(index) / 3.0
+                    path.move(to: CGPoint(x: 0, y: y))
+                    path.addLine(to: CGPoint(x: w, y: y))
+                }
+            }
+            .stroke(Color.white.opacity(0.32), lineWidth: 0.7)
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+/// 중앙 AF 측거점: 코너 브래킷 `[ + ]` + 십자선
+struct AFPointReticleView: View {
+    var body: some View {
+        GeometryReader { geo in
+            let cx = geo.size.width / 2
+            let cy = geo.size.height / 2
+            let box: CGFloat = 34
+            let arm: CGFloat = 9
+            ZStack {
+                Path { path in
+                    let minX = cx - box / 2
+                    let maxX = cx + box / 2
+                    let minY = cy - box / 2
+                    let maxY = cy + box / 2
+
+                    path.move(to: CGPoint(x: minX, y: minY + arm))
+                    path.addLine(to: CGPoint(x: minX, y: minY))
+                    path.addLine(to: CGPoint(x: minX + arm, y: minY))
+
+                    path.move(to: CGPoint(x: maxX - arm, y: minY))
+                    path.addLine(to: CGPoint(x: maxX, y: minY))
+                    path.addLine(to: CGPoint(x: maxX, y: minY + arm))
+
+                    path.move(to: CGPoint(x: maxX, y: maxY - arm))
+                    path.addLine(to: CGPoint(x: maxX, y: maxY))
+                    path.addLine(to: CGPoint(x: maxX - arm, y: maxY))
+
+                    path.move(to: CGPoint(x: minX + arm, y: maxY))
+                    path.addLine(to: CGPoint(x: minX, y: maxY))
+                    path.addLine(to: CGPoint(x: minX, y: maxY - arm))
+
+                    path.move(to: CGPoint(x: cx - 4, y: cy))
+                    path.addLine(to: CGPoint(x: cx + 4, y: cy))
+                    path.move(to: CGPoint(x: cx, y: cy - 4))
+                    path.addLine(to: CGPoint(x: cx, y: cy + 4))
+                }
+                .stroke(Color.white.opacity(0.9), style: StrokeStyle(lineWidth: 1.2, lineCap: .square))
+                .shadow(color: .black.opacity(0.5), radius: 1, x: 0, y: 0.5)
+            }
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+struct TapFocusBoxView: View {
+    let point: CGPoint
+    let size: CGSize
+    @State private var expanded = true
+
+    var body: some View {
+        let boxSize: CGFloat = 56
+        let x = point.x * size.width
+        let y = point.y * size.height
+        let clampedX = min(max(x, boxSize / 2), max(boxSize / 2, size.width - boxSize / 2))
+        let clampedY = min(max(y, boxSize / 2), max(boxSize / 2, size.height - boxSize / 2))
+        ZStack {
+            RoundedRectangle(cornerRadius: 2)
+                .stroke(RetroTheme.amber, lineWidth: 1.6)
+                .frame(width: expanded ? boxSize * 1.25 : boxSize, height: expanded ? boxSize * 1.25 : boxSize)
+                .opacity(expanded ? 0.55 : 1.0)
+                .shadow(color: RetroTheme.amber.opacity(0.75), radius: 2)
+        }
+        .position(x: clampedX, y: clampedY)
+        .onAppear {
+            withAnimation(.easeOut(duration: 0.22)) {
+                expanded = false
+            }
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+struct ElectronicLevelBarView: View {
+    let roll: Double
+    let isLandscape: Bool
+    var isActive: Bool = true
+
+    var body: some View {
+        let degrees = LevelMath.tiltDegrees(rawRollRadians: roll, isLandscape: isLandscape)
+        let level = LevelMath.isLevel(tiltDegrees: degrees)
+        let indicatorColor = level ? Color(hex: 0x8FE38F) : RetroTheme.amber
+        let fraction = CGFloat(LevelMath.normalizedIndicator(tiltDegrees: degrees))
+        GeometryReader { geo in
+            let w = geo.size.width
+            ZStack {
+                RoundedRectangle(cornerRadius: 1.5)
+                    .fill(Color.black.opacity(0.4))
+                    .frame(width: w, height: 4)
+                HStack(spacing: w * 0.085) {
+                    ForEach(0..<5, id: \.self) { index in
+                        Rectangle()
+                            .fill(Color.white.opacity(index == 2 ? 0.9 : 0.4))
+                            .frame(width: 1, height: index == 2 ? 12 : 7)
+                    }
+                }
+                RoundedRectangle(cornerRadius: 1.5)
+                    .fill(indicatorColor)
+                    .frame(width: 22, height: 3.5)
+                    .offset(x: fraction * w * 0.5)
+                    .shadow(color: indicatorColor.opacity(0.8), radius: 2)
+            }
+        }
+        .frame(width: 144, height: 16)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 3)
+        .background(RoundedRectangle(cornerRadius: 4).fill(Color.black.opacity(0.42)))
+        .opacity(isActive ? 1 : 0)
+        .allowsHitTesting(false)
+    }
+}
+
+/// 라이카 하단 화이트 워터마크 프레임의 실시간 미리보기 (저장본과 같은 비율/문구)
+struct LeicaFooterPreviewView: View {
+    let settings: RetroSettings
+    let size: CGSize
+
+    var body: some View {
+        let metadata = settings.leicaMetadata(for: Date())
+        let footerHeight = max(28, size.width * 0.115)
+        VStack {
+            Spacer()
+            HStack(spacing: size.width * 0.012) {
+                Circle()
+                    .fill(RetroTheme.leicaRed)
+                    .frame(width: size.width * 0.023, height: size.width * 0.023)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(metadata.signature)
+                        .font(.system(size: max(7, size.width * 0.0275), weight: .semibold))
+                        .foregroundColor(Color(hex: 0x17181A))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                    Text(metadata.secondaryLine)
+                        .font(.system(size: max(5, size.width * 0.0165), weight: .medium))
+                        .foregroundColor(Color(hex: 0x55575C))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                }
+                Spacer(minLength: 4)
+                VStack(alignment: .trailing, spacing: 0) {
+                    Text(metadata.dateText)
+                        .font(.system(size: max(6, size.width * 0.0235), weight: .semibold, design: .monospaced))
+                        .foregroundColor(Color(hex: 0x17181A))
+                        .lineLimit(1)
+                    Text(metadata.rightBottomText)
+                        .font(.system(size: max(5, size.width * 0.0155), weight: .medium, design: .monospaced))
+                        .foregroundColor(Color(hex: 0x55575C))
+                        .lineLimit(1)
+                }
+            }
+            .padding(.horizontal, size.width * 0.042)
+            .frame(width: size.width, height: footerHeight, alignment: .center)
+            .background(Color(hex: 0xF4F1EA))
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+/// CCD 주황/레드 LED 도트 날짜 스탬프의 실시간 미리보기
+struct DateStampPreviewView: View {
+    let settings: RetroSettings
+    let size: CGSize
+
+    var body: some View {
+        let text = settings.ccdDateStampText(for: Date())
+        VStack {
+            Spacer()
+            HStack {
+                Spacer()
+                Text(text)
+                    .font(.system(size: max(10, size.width * 0.052), weight: .heavy, design: .monospaced))
+                    .foregroundColor(RetroTheme.amber)
+                    .shadow(color: Color(hex: 0xFF3A1E).opacity(0.9), radius: 3)
+                    .shadow(color: RetroTheme.amber.opacity(0.6), radius: 1)
+                    .padding(.trailing, size.width * 0.035)
+                    .padding(.bottom, size.height * 0.035)
+            }
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+struct CountdownOverlayView: View {
+    let remaining: Int
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.24)
+            VStack(spacing: 4) {
+                Text("\(remaining)")
+                    .font(.system(size: 62, weight: .black, design: .monospaced))
+                    .foregroundColor(RetroTheme.amber)
+                    .shadow(color: RetroTheme.amber.opacity(0.75), radius: 8)
+                Text("TAP SHUTTER TO CANCEL")
+                    .font(.system(size: 8, weight: .bold, design: .monospaced))
+                    .tracking(1.0)
+                    .foregroundColor(RetroTheme.lcdBright.opacity(0.85))
+            }
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+// MARK: - Physical Dial Control Deck
+
+struct ControlDeckView: View {
+    @ObservedObject var camera: CameraManager
+    @Binding var showGallery: Bool
+    let isLandscape: Bool
+    @State private var showQuickMenu = false
+
+    var body: some View {
+        ZStack {
+            VStack(spacing: isLandscape ? 7 : 9) {
+                // 1) 바디 모드 스위치 + Q 버튼
+                HStack(spacing: 8) {
+                    BodyModeSwitchView(
+                        mode: Binding(
+                            get: { camera.settings.bodyMode },
+                            set: { newMode in camera.settings.setBodyMode(newMode) }
+                        )
+                    )
+                    Spacer(minLength: 4)
+                    Button {
+                        withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
+                            showQuickMenu.toggle()
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Text("Q")
+                                .font(.system(size: 13, weight: .black, design: .monospaced))
+                            Text("MENU")
+                                .font(.system(size: 8, weight: .bold, design: .monospaced))
+                                .tracking(0.5)
+                        }
+                        .foregroundColor(showQuickMenu ? RetroTheme.bodyBlack : RetroTheme.lcdBright)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 7)
+                        .background(
+                            RoundedRectangle(cornerRadius: 5)
+                                .fill(showQuickMenu ? RetroTheme.amber : Color(hex: 0x2A2B2E))
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 5)
+                                .stroke(RetroTheme.amber.opacity(showQuickMenu ? 0.0 : 0.55), lineWidth: 1)
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Q 메뉴")
+                }
+
+                // 2) EV 노출 보정 눈금 룰러
+                EVRulerView(
+                    ev: Binding(
+                        get: { camera.settings.exposureEV },
+                        set: { camera.settings.exposureEV = ExposureDial.snapped($0) }
+                    )
+                )
+
+                // 3) 모드/필름 프리셋 휠
+                PresetWheelView(settings: $camera.settings)
+
+                // 4) 썸네일 / 대형 메탈 셔터 / 갤러리·전후면
+                ShutterRowView(camera: camera, showGallery: $showGallery, isLandscape: isLandscape)
+            }
+            .padding(.horizontal, isLandscape ? 10 : 12)
+            .padding(.vertical, isLandscape ? 8 : 10)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            if showQuickMenu {
+                QuickMenuGridView(camera: camera) {
+                    withAnimation(.easeInOut(duration: 0.18)) {
+                        showQuickMenu = false
+                    }
+                }
+                .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .center)))
+                .zIndex(2)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(
+                    LinearGradient(
+                        colors: [RetroTheme.deckTop, RetroTheme.deckBottom],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .stroke(Color(hex: 0x33353A), lineWidth: 1)
+                )
+                .shadow(color: .black.opacity(0.55), radius: 8, x: 0, y: 3)
+        )
+    }
+}
+
+struct BodyModeSwitchView: View {
+    @Binding var mode: BodyMode
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(BodyMode.allCases) { item in
+                Button {
+                    mode = item
+                } label: {
+                    Text(item.displayTitle)
+                        .font(.system(size: 10, weight: .heavy, design: .monospaced))
+                        .tracking(0.4)
+                        .foregroundColor(mode == item ? RetroTheme.paperWhite : Color(hex: 0x8D8F94))
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 7)
+                        .frame(maxWidth: .infinity)
+                        .background(
+                            RoundedRectangle(cornerRadius: 4)
+                                .fill(
+                                    mode == item
+                                        ? (item == .leica ? RetroTheme.leicaRed.opacity(0.95) : RetroTheme.amber.opacity(0.95))
+                                        : Color.clear
+                                )
+                        )
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(2)
+        .frame(width: 150)
+        .background(RoundedRectangle(cornerRadius: 6).fill(Color(hex: 0x08080A)))
+        .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color(hex: 0x3A3C41), lineWidth: 1))
+    }
+}
+
+/// -2 ... +2 EV 눈금 룰러/다이얼 (드래그로 1/3 스톱 조절)
+struct EVRulerView: View {
+    @Binding var ev: Double
+
+    var body: some View {
+        VStack(spacing: 2) {
+            HStack {
+                Text("EXPOSURE COMP")
+                    .font(.system(size: 8, weight: .bold, design: .monospaced))
+                    .tracking(0.9)
+                    .foregroundColor(RetroTheme.textDim)
+                Spacer()
+                Text(ExposureDial.label(for: ev))
+                    .font(.system(size: 11, weight: .bold, design: .monospaced))
+                    .foregroundColor(abs(ev) > 0.001 ? RetroTheme.amber : RetroTheme.lcdBright)
+            }
+            GeometryReader { geo in
+                let width = geo.size.width
+                let inset: CGFloat = 12
+                let usable = max(1, width - inset * 2)
+                let indicatorX = inset + CGFloat(ExposureDial.normalizedPosition(for: ev)) * usable
+                let indicatorColor = abs(ev) > 0.001 ? RetroTheme.amber : RetroTheme.leicaRed
+                ZStack(alignment: .topLeading) {
+                    // 1/3 스톱 눈금 13개
+                    ForEach(0..<ExposureDial.stops.count, id: \.self) { index in
+                        let stop = ExposureDial.stops[index]
+                        let px = inset + CGFloat(ExposureDial.normalizedPosition(for: stop)) * usable
+                        let isMajor = abs(stop - stop.rounded()) < 0.01
+                        let isCenter = abs(stop) < 0.01
+                        Rectangle()
+                            .fill(isCenter ? RetroTheme.leicaRed.opacity(0.95) : (isMajor ? Color.white.opacity(0.75) : Color.white.opacity(0.35)))
+                            .frame(width: isMajor ? 1.4 : 1.0, height: isMajor ? 13 : 8)
+                            .position(x: px, y: isCenter ? 8.5 : 7.5)
+                    }
+                    // -2, -1, 0, +1, +2 라벨
+                    ForEach([-2, -1, 0, 1, 2], id: \.self) { tick in
+                        let px = inset + CGFloat(ExposureDial.normalizedPosition(for: Double(tick))) * usable
+                        Text(tick > 0 ? "+\(tick)" : "\(tick)")
+                            .font(.system(size: 8, weight: .semibold, design: .monospaced))
+                            .foregroundColor(Color(hex: 0x9A9C9F))
+                            .position(x: px, y: 25)
+                    }
+                    // 인디케이터 (빨간/주황 캡 + 세로선)
+                    DownTriangle()
+                        .fill(indicatorColor)
+                        .frame(width: 10, height: 5)
+                        .position(x: indicatorX, y: 2.5)
+                        .shadow(color: indicatorColor.opacity(0.85), radius: 2)
+                    Rectangle()
+                        .fill(indicatorColor)
+                        .frame(width: 2, height: 21)
+                        .position(x: indicatorX, y: 12)
+                        .shadow(color: indicatorColor.opacity(0.85), radius: 2)
+                }
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance: 0)
+                        .onChanged { value in
+                            let position = Double((value.location.x - inset) / usable)
+                            let newEV = ExposureDial.ev(forNormalizedPosition: position)
+                            if newEV != ev {
+                                ev = newEV
+                            }
+                        }
+                )
+            }
+            .frame(height: 30)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
+        .background(
+            RoundedRectangle(cornerRadius: 6)
+                .fill(Color(hex: 0x0E0F11))
+                .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color(hex: 0x2E3034), lineWidth: 1))
+        )
+    }
+}
+
+/// 모드/필름 프리셋 휠 (STD/VIV/CHR/MONO | CCD '04/GLOW/COOL)
+struct PresetWheelView: View {
+    @Binding var settings: RetroSettings
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 7) {
+                if settings.bodyMode == .leica {
+                    ForEach(LeicaPreset.allCases) { preset in
+                        DialChipButton(
+                            title: preset.rawValue,
+                            caption: preset.shortKorean,
+                            selected: settings.leicaPreset == preset,
+                            accent: RetroTheme.leicaRed
+                        ) {
+                            settings.leicaPreset = preset
+                        }
+                    }
+                } else {
+                    ForEach(CCDPreset.allCases) { preset in
+                        DialChipButton(
+                            title: preset.wheelTitle,
+                            caption: preset.shortKorean,
+                            selected: settings.ccdPreset == preset,
+                            accent: RetroTheme.amber
+                        ) {
+                            settings.ccdPreset = preset
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 2)
+            .padding(.vertical, 1)
+        }
+    }
+}
+
+struct DialChipButton: View {
+    let title: String
+    let caption: String
+    let selected: Bool
+    let accent: Color
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 1) {
+                Text(title)
+                    .font(.system(size: 11, weight: .heavy, design: .monospaced))
+                    .foregroundColor(selected ? RetroTheme.paperWhite : Color(hex: 0x1B1C1E))
+                    .lineLimit(1)
+                Text(caption)
+                    .font(.system(size: 8, weight: .semibold))
+                    .foregroundColor(selected ? RetroTheme.paperWhite.opacity(0.88) : Color(hex: 0x3B3D40))
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 11)
+            .padding(.vertical, 6)
+            .frame(minWidth: 60)
+            .background(
+                RoundedRectangle(cornerRadius: 6)
+                    .fill(
+                        LinearGradient(
+                            colors: selected
+                                ? [Color(hex: 0xA9A9A5), Color(hex: 0x6F6F6C)]
+                                : [Color(hex: 0xE6E6E1), Color(hex: 0xA9A9A4)],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 6)
+                    .stroke(selected ? accent : Color.black.opacity(0.3), lineWidth: selected ? 2 : 1)
+            )
+            .overlay(alignment: .top) {
+                RoundedRectangle(cornerRadius: 2)
+                    .fill(Color.white.opacity(0.25))
+                    .frame(height: 1.5)
+                    .padding(.horizontal, 5)
+                    .padding(.top, 2)
+            }
+            .shadow(color: selected ? accent.opacity(0.4) : Color.clear, radius: 4)
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+struct ShutterRowView: View {
+    @ObservedObject var camera: CameraManager
+    @Binding var showGallery: Bool
+    let isLandscape: Bool
+
+    var body: some View {
+        HStack(spacing: isLandscape ? 8 : 16) {
+            Button {
+                showGallery = true
+            } label: {
+                ThumbnailView(image: camera.lastPhoto)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("최근 사진 / 갤러리")
+
+            Spacer(minLength: 0)
+
+            ShutterButton(
+                isCountingDown: camera.countdownRemaining != nil,
+                isBusy: camera.isProcessing
+            ) {
+                camera.shutterTapped()
+            }
+
+            Spacer(minLength: 0)
+
+            HStack(spacing: isLandscape ? 7 : 12) {
+                RoundDeckButton(
+                    systemName: "photo.on.rectangle",
+                    caption: "GALLERY",
+                    accent: RetroTheme.amber,
+                    compact: isLandscape
+                ) {
+                    showGallery = true
+                }
+                RoundDeckButton(
+                    systemName: "arrow.triangle.2.circlepath.camera",
+                    caption: camera.settings.cameraPosition == .back ? "FRONT" : "BACK",
+                    accent: RetroTheme.leicaRed,
+                    compact: isLandscape
+                ) {
+                    camera.toggleCamera()
+                }
+            }
+        }
+    }
+}
+
+struct ThumbnailView: View {
+    let image: UIImage?
+
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 5).fill(Color(hex: 0x1A1B1D))
+            if let image = image {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: 46, height: 46)
+                    .clipShape(RoundedRectangle(cornerRadius: 4))
+            } else {
+                Image(systemName: "photo")
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundColor(RetroTheme.textDim)
+            }
+        }
+        .frame(width: 46, height: 46)
+        .overlay(RoundedRectangle(cornerRadius: 5).stroke(Color(hex: 0xB9B9B4), lineWidth: 1.5))
+        .shadow(color: .black.opacity(0.5), radius: 2, x: 0, y: 1)
+    }
+}
+
+/// 대형 메탈 셔터 버튼: 실버/블랙 2중 링 + 레드닷 포인트
+struct ShutterButton: View {
+    let isCountingDown: Bool
+    let isBusy: Bool
+    let action: () -> Void
+    @State private var pressed = false
+
+    var body: some View {
+        Button(action: action) {
+            ZStack {
+                Circle()
+                    .fill(
+                        LinearGradient(
+                            colors: [Color(hex: 0xEDEDE8), Color(hex: 0x8B8B86), Color(hex: 0xD5D5D0)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
+                    .frame(width: 78, height: 78)
+
+                Circle()
+                    .fill(
+                        LinearGradient(
+                            colors: [Color(hex: 0x2C2D30), Color(hex: 0x0A0A0B)],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+                    .frame(width: 66, height: 66)
+
+                Circle()
+                    .fill(
+                        LinearGradient(
+                            colors: [Color(hex: 0xF4F4EF), Color(hex: 0x9C9C97), Color(hex: 0xD8D8D2)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
+                    .frame(width: 54, height: 54)
+                    .overlay(Circle().stroke(Color.white.opacity(0.55), lineWidth: 1).padding(2))
+                    .shadow(color: .black.opacity(0.6), radius: 3, x: 0, y: 2)
+
+                Circle()
+                    .stroke(isCountingDown ? RetroTheme.amber : RetroTheme.leicaRed.opacity(0.9), lineWidth: 2.5)
+                    .frame(width: 30, height: 30)
+
+                Circle()
+                    .fill(RetroTheme.leicaRed)
+                    .frame(width: 8, height: 8)
+                    .offset(x: 24, y: -24)
+                    .shadow(color: RetroTheme.leicaRed.opacity(0.8), radius: 2)
+
+                if isBusy {
+                    ProgressView()
+                        .tint(RetroTheme.bodyBlack)
+                        .scaleEffect(0.7)
+                }
+            }
+            .scaleEffect(pressed ? 0.94 : 1.0)
+            .shadow(color: .black.opacity(0.65), radius: 6, x: 0, y: 4)
+        }
+        .buttonStyle(.plain)
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 0)
+                .onChanged { _ in
+                    withAnimation(.easeOut(duration: 0.08)) { pressed = true }
+                }
+                .onEnded { _ in
+                    withAnimation(.easeOut(duration: 0.12)) { pressed = false }
+                }
+        )
+        .accessibilityLabel(isCountingDown ? "타이머 취소" : "셔터")
+    }
+}
+
+struct RoundDeckButton: View {
+    let systemName: String
+    let caption: String
+    let accent: Color
+    var compact: Bool = false
+    let action: () -> Void
+
+    var body: some View {
+        let size: CGFloat = compact ? 34 : 38
+        Button(action: action) {
+            VStack(spacing: 2) {
+                ZStack {
+                    Circle()
+                        .fill(
+                            LinearGradient(
+                                colors: [Color(hex: 0x3A3C40), Color(hex: 0x17181A)],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
+                        .frame(width: size, height: size)
+                    Circle()
+                        .stroke(accent.opacity(0.75), lineWidth: 1.5)
+                        .frame(width: size, height: size)
+                    Image(systemName: systemName)
+                        .font(.system(size: compact ? 12 : 14, weight: .semibold))
+                        .foregroundColor(RetroTheme.paperWhite)
+                }
+                Text(caption)
+                    .font(.system(size: 7, weight: .bold, design: .monospaced))
+                    .tracking(0.5)
+                    .foregroundColor(RetroTheme.textDim)
+                    .lineLimit(1)
+            }
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+// MARK: - Q Quick Menu (2 x 4 grid tiles)
+
+struct QuickMenuGridView: View {
+    @ObservedObject var camera: CameraManager
+    let onClose: () -> Void
+
+    private static let gridColumns = Array(repeating: GridItem(.flexible(), spacing: 6), count: 4)
+
+    var body: some View {
+        let settings = camera.settings
+        VStack(spacing: 6) {
+            HStack {
+                Text("Q · QUICK MENU")
+                    .font(.system(size: 9, weight: .bold, design: .monospaced))
+                    .tracking(1.2)
+                    .foregroundColor(RetroTheme.amber)
+                Spacer()
+                Button(action: onClose) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundColor(RetroTheme.lcdBright)
+                        .padding(4)
+                }
+                .buttonStyle(.plain)
+            }
+
+            LazyVGrid(columns: Self.gridColumns, spacing: 6) {
+                QuickTile(
+                    title: "비율",
+                    value: settings.aspectRatio.rawValue,
+                    systemName: "aspectratio",
+                    isActive: true
+                ) {
+                    camera.settings.aspectRatio = camera.settings.aspectRatio.next
+                }
+                QuickTile(
+                    title: "플래시",
+                    value: settings.flashMode.displayTitle,
+                    systemName: settings.flashMode.symbolName,
+                    isActive: settings.flashMode != .off
+                ) {
+                    camera.settings.flashMode = camera.settings.flashMode.next
+                }
+                QuickTile(
+                    title: "타이머",
+                    value: settings.timer.displayTitle,
+                    systemName: "timer",
+                    isActive: settings.timer != .off
+                ) {
+                    camera.settings.timer = camera.settings.timer.next
+                }
+                QuickTile(
+                    title: settings.bodyMode == .leica ? "워터마크" : "날짜스탬프",
+                    value: settings.overlayStampEnabled ? "ON" : "OFF",
+                    systemName: "captions.bubble",
+                    isActive: settings.overlayStampEnabled
+                ) {
+                    camera.settings.overlayStampEnabled.toggle()
+                }
+                QuickTile(
+                    title: "그레인",
+                    value: "\(Int((settings.ccdGrainStrength * 100).rounded()))%",
+                    systemName: "circle.dotted",
+                    isActive: settings.ccdGrainStrength > 0.01,
+                    isDimmed: settings.bodyMode == .leica
+                ) {
+                    camera.settings.ccdGrainStrength = Self.nextStrength(settings.ccdGrainStrength)
+                }
+                QuickTile(
+                    title: "비네팅",
+                    value: "\(Int((settings.ccdVignetteStrength * 100).rounded()))%",
+                    systemName: "circle.circle",
+                    isActive: settings.ccdVignetteStrength > 0.01,
+                    isDimmed: settings.bodyMode == .leica
+                ) {
+                    camera.settings.ccdVignetteStrength = Self.nextStrength(settings.ccdVignetteStrength)
+                }
+                QuickTile(
+                    title: "프레임라인",
+                    value: settings.bodyMode == .leica
+                        ? (settings.leicaFrameLinesEnabled ? settings.focalLength.label : "OFF")
+                        : "—",
+                    systemName: "viewfinder",
+                    isActive: settings.bodyMode == .leica && settings.leicaFrameLinesEnabled,
+                    isDimmed: settings.bodyMode == .ccd
+                ) {
+                    guard camera.settings.bodyMode == .leica else { return }
+                    if !camera.settings.leicaFrameLinesEnabled {
+                        camera.settings.leicaFrameLinesEnabled = true
+                        camera.settings.focalLength = .mm28
+                    } else if camera.settings.focalLength == .mm50 {
+                        camera.settings.leicaFrameLinesEnabled = false
+                    } else {
+                        camera.settings.focalLength = camera.settings.focalLength.next
+                    }
+                }
+                QuickTile(
+                    title: "그리드",
+                    value: settings.leicaGridEnabled ? "ON" : "OFF",
+                    systemName: "grid",
+                    isActive: settings.leicaGridEnabled
+                ) {
+                    camera.settings.leicaGridEnabled.toggle()
+                }
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(
+            RoundedRectangle(cornerRadius: 12)
+                .fill(Color(hex: 0x111214).opacity(0.97))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 12)
+                .stroke(RetroTheme.amber.opacity(0.5), lineWidth: 1)
+        )
+    }
+
+    private static func nextStrength(_ current: Double) -> Double {
+        let steps: [Double] = [0.0, 0.25, 0.5, 0.75, 1.0]
+        let normalized = min(1.0, max(0.0, current))
+        return steps.first(where: { $0 > normalized + 0.001 }) ?? 0.0
+    }
+}
+
+struct QuickTile: View {
+    let title: String
+    let value: String
+    let systemName: String
+    let isActive: Bool
+    var isDimmed: Bool = false
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 3) {
+                    Image(systemName: systemName)
+                        .font(.system(size: 9, weight: .semibold))
+                    Text(title)
+                        .font(.system(size: 8.5, weight: .semibold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.65)
+                }
+                .foregroundColor(isActive ? RetroTheme.amber : RetroTheme.textDim)
+                Spacer(minLength: 0)
+                Text(value)
+                    .font(.system(size: 13, weight: .bold, design: .monospaced))
+                    .foregroundColor(isDimmed ? RetroTheme.textDim.opacity(0.55) : RetroTheme.lcdBright)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
+            }
+            .padding(6)
+            .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 6)
+                    .fill(isActive && !isDimmed ? Color(hex: 0x232420) : Color(hex: 0x1B1C1F))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 6)
+                    .stroke(isActive && !isDimmed ? RetroTheme.amber.opacity(0.75) : Color(hex: 0x33353A), lineWidth: 1)
+            )
+            .opacity(isDimmed ? 0.55 : 1.0)
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+#if DEBUG
+struct ContentView_Previews: PreviewProvider {
+    static var previews: some View {
+        ContentView()
+            .previewDevice("iPhone 15")
+        ContentView()
+            .previewDevice("iPhone 15")
+            .previewInterfaceOrientation(.landscapeLeft)
+    }
+}
+#endif

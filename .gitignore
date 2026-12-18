@@ -1,0 +1,13 @@
+# Xcode / build output
+build/
+DerivedData/
+*.xcodeproj/
+*.xcworkspace/
+xcuserdata/
+*.xcuserstate
+*.ipa
+Payload/
+.swiftpm/
+
+# macOS
+.DS_Store

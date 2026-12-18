@@ -2245,6 +2245,8 @@ public struct RetroSettings: Equatable, Codable {
     public var camcorderOverlayEnabled: Bool = true
     /// 폴라로이드 SX-70 즉석 화이트 하단 여백 프레임
     public var polaroidFrameEnabled: Bool = true
+    /// 브랜드별 기계식 셔터음 · 다이얼 클릭음 ON/OFF
+    public var soundEffectsEnabled: Bool = true
 
     public init() {}
 
@@ -4909,5 +4911,422 @@ public final class FilmRollStore {
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         guard let data = try? encoder.encode(snapshot) else { return }
         try? data.write(to: indexURL, options: .atomic)
+    }
+}
+
+// MARK: - Mechanical Shutter & Dial Sounds (16-bit PCM WAV 합성)
+
+/// 브랜드별 기계식 셔터/다이얼 사운드 스타일.
+public enum ShutterSoundStyle: String, CaseIterable, Codable {
+    case clothShutter      // Leica: 묵직하고 짧은 천막 셔터 (tchak)
+    case metalSLR          // Canon / Nikon / Fuji / Contax / Kodak: 경쾌한 금속 SLR 미러 (ka-chak)
+    case mediumFormatLeaf  // Hasselblad 500C/M: 묵직한 중형 리프 셔터 + 미러 덤프 (klunk)
+    case instantMotor      // Polaroid SX-70: 셔터 클릭 + 즉석 필름 배출 모터 (chik-whir)
+    case compactDigital    // CCD 2004: 가벼운 콤팩트 디지털 셔터 (click)
+    case dialClick         // 다이얼/필터/줌/조리개 변경 틱
+
+    /// UI/테스트용 한국어 설명
+    public var koreanDescription: String {
+        switch self {
+        case .clothShutter: return "천막 셔터 (tchak)"
+        case .metalSLR: return "금속 SLR 미러 셔터 (ka-chak)"
+        case .mediumFormatLeaf: return "중형 리프 셔터 + 미러 덤프 (klunk)"
+        case .instantMotor: return "즉석 필름 배출 모터 (chik-whir)"
+        case .compactDigital: return "콤팩트 디지털 셔터 (click)"
+        case .dialClick: return "다이얼 클릭 틱"
+        }
+    }
+}
+
+/// 사운드 합성에 사용하는 기계식 셔터 프로파일.
+public struct ShutterSoundProfile: Equatable {
+    public let style: ShutterSoundStyle
+    public let displayName: String
+    public let durationSeconds: Double
+    /// 기계적 타격(임팩트)이 시작되는 시각(초) 목록
+    public let impactOffsets: [Double]
+    /// 각 임팩트의 감쇠 시정수(초)
+    public let impactDecay: Double
+    /// 바디의 묵직한 저역 성분 주파수(Hz)
+    public let bodyHz: Double
+    /// 금속 클릭 성분 주파수(Hz)
+    public let clickHz: Double
+    /// 노이즈 버스트 혼합 비율 (0...1)
+    public let noiseMix: Double
+    /// 즉석 필름 배출 모터 주파수(Hz) — 모터가 없는 프로파일은 nil
+    public let motorHz: Double?
+    /// 모터가 시작되는 시각(초)
+    public let motorStartSeconds: Double?
+    /// 모터가 돌아가는 시간(초)
+    public let motorDurationSeconds: Double?
+    /// 모터 진폭 (0...1)
+    public let motorAmplitude: Double
+
+    public init(
+        style: ShutterSoundStyle,
+        displayName: String,
+        durationSeconds: Double,
+        impactOffsets: [Double],
+        impactDecay: Double,
+        bodyHz: Double,
+        clickHz: Double,
+        noiseMix: Double,
+        motorHz: Double? = nil,
+        motorStartSeconds: Double? = nil,
+        motorDurationSeconds: Double? = nil,
+        motorAmplitude: Double = 0.0
+    ) {
+        self.style = style
+        self.displayName = displayName
+        self.durationSeconds = durationSeconds
+        self.impactOffsets = impactOffsets
+        self.impactDecay = impactDecay
+        self.bodyHz = bodyHz
+        self.clickHz = clickHz
+        self.noiseMix = noiseMix
+        self.motorHz = motorHz
+        self.motorStartSeconds = motorStartSeconds
+        self.motorDurationSeconds = motorDurationSeconds
+        self.motorAmplitude = motorAmplitude
+    }
+
+    public var impactCount: Int { impactOffsets.count }
+    public var hasMotor: Bool { motorHz != nil && (motorDurationSeconds ?? 0) > 0 }
+}
+
+/// `CameraBrandTheme` → 기계식 셔터 사운드 프로파일 카탈로그.
+public enum ShutterSoundCatalog {
+
+    public static let clothShutter = ShutterSoundProfile(
+        style: .clothShutter,
+        displayName: "tchak",
+        durationSeconds: 0.12,
+        impactOffsets: [0.0, 0.042],
+        impactDecay: 0.030,
+        bodyHz: 190,
+        clickHz: 2500,
+        noiseMix: 0.55
+    )
+
+    public static let metalSLR = ShutterSoundProfile(
+        style: .metalSLR,
+        displayName: "ka-chak",
+        durationSeconds: 0.16,
+        impactOffsets: [0.0, 0.072],
+        impactDecay: 0.026,
+        bodyHz: 150,
+        clickHz: 3400,
+        noiseMix: 0.35
+    )
+
+    public static let mediumFormatLeaf = ShutterSoundProfile(
+        style: .mediumFormatLeaf,
+        displayName: "klunk",
+        durationSeconds: 0.32,
+        impactOffsets: [0.0, 0.048, 0.165],
+        impactDecay: 0.075,
+        bodyHz: 72,
+        clickHz: 1450,
+        noiseMix: 0.45
+    )
+
+    public static let instantMotor = ShutterSoundProfile(
+        style: .instantMotor,
+        displayName: "chik-whir",
+        durationSeconds: 0.60,
+        impactOffsets: [0.0, 0.014],
+        impactDecay: 0.022,
+        bodyHz: 130,
+        clickHz: 2800,
+        noiseMix: 0.40,
+        motorHz: 155,
+        motorStartSeconds: 0.07,
+        motorDurationSeconds: 0.42,
+        motorAmplitude: 0.32
+    )
+
+    public static let compactDigital = ShutterSoundProfile(
+        style: .compactDigital,
+        displayName: "click",
+        durationSeconds: 0.08,
+        impactOffsets: [0.0],
+        impactDecay: 0.018,
+        bodyHz: 520,
+        clickHz: 4200,
+        noiseMix: 0.20
+    )
+
+    public static let dialClick = ShutterSoundProfile(
+        style: .dialClick,
+        displayName: "tick",
+        durationSeconds: 0.035,
+        impactOffsets: [0.0],
+        impactDecay: 0.008,
+        bodyHz: 900,
+        clickHz: 3800,
+        noiseMix: 0.16
+    )
+
+    /// 셔터 프로파일(다이얼 클릭 제외) 5종
+    public static let shutterProfiles: [ShutterSoundProfile] = [
+        clothShutter, metalSLR, mediumFormatLeaf, instantMotor, compactDigital
+    ]
+
+    public static func profile(for style: ShutterSoundStyle) -> ShutterSoundProfile {
+        switch style {
+        case .clothShutter: return clothShutter
+        case .metalSLR: return metalSLR
+        case .mediumFormatLeaf: return mediumFormatLeaf
+        case .instantMotor: return instantMotor
+        case .compactDigital: return compactDigital
+        case .dialClick: return dialClick
+        }
+    }
+
+    /// 브랜드 UI 테마별 셔터 사운드 매핑.
+    public static func profile(for theme: CameraBrandTheme) -> ShutterSoundProfile {
+        switch theme {
+        case .leica:
+            return clothShutter
+        case .canon, .nikon, .fuji, .fujiX100, .contax, .kodak:
+            return metalSLR
+        case .hasselblad:
+            return mediumFormatLeaf
+        case .polaroid:
+            return instantMotor
+        case .retroCCD:
+            return compactDigital
+        }
+    }
+
+    public static func profile(for look: FilmLook) -> ShutterSoundProfile {
+        profile(for: look.brandTheme)
+    }
+}
+
+/// WAV 파일 헤더/샘플 정보
+public struct WAVHeaderInfo: Equatable {
+    public let audioFormat: Int
+    public let channels: Int
+    public let sampleRate: Int
+    public let byteRate: Int
+    public let blockAlign: Int
+    public let bitsPerSample: Int
+    public let dataByteCount: Int
+    public let sampleCount: Int
+
+    public var durationSeconds: Double {
+        guard sampleRate > 0 else { return 0 }
+        return Double(sampleCount) / Double(sampleRate)
+    }
+}
+
+/// 외부 음원 없이 메모리에서 16-bit PCM 모노 WAV `Data`를 합성한다.
+/// (ShutterSoundEngine이 `AVAudioPlayer(data:)`로 재생한다.)
+public enum ShutterSoundSynthesizer {
+
+    public static let sampleRate = 44100
+    public static let bitsPerSample = 16
+    public static let channelCount = 1
+    public static let headerByteCount = 44
+
+    // MARK: WAV Encoding
+
+    /// 16-bit PCM 모노 WAV 컨테이너로 인코딩한다.
+    public static func encodeWAV(samples: [Int16], sampleRate: Int = ShutterSoundSynthesizer.sampleRate) -> Data {
+        let channels = channelCount
+        let bits = bitsPerSample
+        let blockAlign = channels * bits / 8
+        let byteRate = sampleRate * blockAlign
+        let dataSize = samples.count * 2
+        var data = Data(capacity: headerByteCount + dataSize)
+
+        func appendASCII(_ text: String) {
+            data.append(contentsOf: Array(text.utf8))
+        }
+        func appendUInt32(_ value: UInt32) {
+            var little = value.littleEndian
+            withUnsafeBytes(of: &little) { data.append(contentsOf: $0) }
+        }
+        func appendUInt16(_ value: UInt16) {
+            var little = value.littleEndian
+            withUnsafeBytes(of: &little) { data.append(contentsOf: $0) }
+        }
+
+        appendASCII("RIFF")
+        appendUInt32(UInt32(36 + dataSize))
+        appendASCII("WAVE")
+        appendASCII("fmt ")
+        appendUInt32(16)                       // PCM fmt chunk size
+        appendUInt16(1)                        // AudioFormat = PCM
+        appendUInt16(UInt16(channels))
+        appendUInt32(UInt32(sampleRate))
+        appendUInt32(UInt32(byteRate))
+        appendUInt16(UInt16(blockAlign))
+        appendUInt16(UInt16(bits))
+        appendASCII("data")
+        appendUInt32(UInt32(dataSize))
+        for sample in samples {
+            appendUInt16(UInt16(bitPattern: sample))
+        }
+        return data
+    }
+
+    /// WAV 헤더를 검사한다. RIFF/WAVE/fmt/data가 아니면 nil.
+    public static func inspect(_ data: Data) -> WAVHeaderInfo? {
+        guard data.count >= headerByteCount else { return nil }
+        let bytes = [UInt8](data.prefix(headerByteCount))
+        guard String(bytes: bytes[0..<4], encoding: .ascii) == "RIFF",
+              String(bytes: bytes[8..<12], encoding: .ascii) == "WAVE",
+              String(bytes: bytes[12..<16], encoding: .ascii) == "fmt ",
+              String(bytes: bytes[36..<40], encoding: .ascii) == "data" else {
+            return nil
+        }
+        func uint32(_ offset: Int) -> Int {
+            Int(bytes[offset])
+                | (Int(bytes[offset + 1]) << 8)
+                | (Int(bytes[offset + 2]) << 16)
+                | (Int(bytes[offset + 3]) << 24)
+        }
+        func uint16(_ offset: Int) -> Int {
+            Int(bytes[offset]) | (Int(bytes[offset + 1]) << 8)
+        }
+        let audioFormat = uint16(20)
+        let channels = uint16(22)
+        let sampleRate = uint32(24)
+        let byteRate = uint32(28)
+        let blockAlign = uint16(32)
+        let bitsPerSample = uint16(34)
+        let dataSize = uint32(40)
+        guard audioFormat == 1, channels > 0, sampleRate > 0, bitsPerSample == 16, blockAlign == channels * 2 else {
+            return nil
+        }
+        guard data.count >= headerByteCount + dataSize else { return nil }
+        let sampleCount = dataSize / 2
+        return WAVHeaderInfo(
+            audioFormat: audioFormat,
+            channels: channels,
+            sampleRate: sampleRate,
+            byteRate: byteRate,
+            blockAlign: blockAlign,
+            bitsPerSample: bitsPerSample,
+            dataByteCount: dataSize,
+            sampleCount: sampleCount
+        )
+    }
+
+    /// WAV의 Int16 샘플 배열 (테스트/검증용)
+    public static func samples(fromWAV data: Data) -> [Int16] {
+        guard let info = inspect(data) else { return [] }
+        let start = headerByteCount
+        var result: [Int16] = []
+        result.reserveCapacity(info.sampleCount)
+        var index = start
+        while index + 1 < start + info.dataByteCount {
+            let low = UInt16(data[index])
+            let high = UInt16(data[index + 1]) << 8
+            result.append(Int16(bitPattern: low | high))
+            index += 2
+        }
+        return result
+    }
+
+    public static func peakAmplitude(inWAV data: Data) -> Int {
+        samples(fromWAV: data).map { abs(Int($0)) }.max() ?? 0
+    }
+
+    public static func rmsAmplitude(inWAV data: Data) -> Double {
+        let values = samples(fromWAV: data)
+        guard !values.isEmpty else { return 0 }
+        let sum = values.reduce(0.0) { $0 + Double($1) * Double($1) }
+        return (sum / Double(values.count)).squareRoot()
+    }
+
+    // MARK: Synthesis
+
+    /// 프로파일의 기계식 셔터/모터 사운드를 16-bit PCM WAV Data로 합성한다.
+    public static func wavData(for profile: ShutterSoundProfile) -> Data {
+        encodeWAV(samples: int16Samples(for: profile))
+    }
+
+    /// 부동소수 샘플(-1...1)을 합성해 Int16으로 변환한다. (결정적 노이즈 → 같은 프로파일은 항상 같은 결과)
+    public static func int16Samples(for profile: ShutterSoundProfile) -> [Int16] {
+        let duration = max(0.01, profile.durationSeconds)
+        let count = max(1, Int((duration * Double(sampleRate)).rounded()))
+        var mix = [Double](repeating: 0, count: count)
+
+        // 1) 기계식 임팩트: 묵직한 바디 성분 + 금속 클릭 + 노이즈 버스트
+        for (impactIndex, offset) in profile.impactOffsets.enumerated() {
+            let startSample = max(0, Int((offset * Double(sampleRate)).rounded()))
+            let amplitudeScale = impactIndex == 0 ? 1.0 : 0.78
+            var n = startSample
+            while n < count {
+                let t = Double(n - startSample) / Double(sampleRate)
+                let decay = exp(-t / max(0.004, profile.impactDecay))
+                if decay < 0.0005 && t > profile.impactDecay * 4.0 { break }
+                let body = sin(2.0 * Double.pi * profile.bodyHz * t)
+                let click = sin(2.0 * Double.pi * profile.clickHz * t)
+                let clickDecay = exp(-t / max(0.002, profile.impactDecay * 0.35))
+                let secondRing = sin(2.0 * Double.pi * profile.clickHz * 1.52 * t) * 0.35 * clickDecay
+                let noise = pseudoNoise(n, seed: UInt32(impactIndex + 1) &* 7919) * profile.noiseMix
+                    * exp(-t / max(0.003, profile.impactDecay * 0.55))
+                let sample = (body * 0.58 * decay + click * 0.42 * clickDecay + secondRing * 0.25 + noise * 0.34) * amplitudeScale
+                mix[n] += sample
+                n += 1
+            }
+        }
+
+        // 2) 즉석 필름 배출 모터 (Polaroid SX-70): 저역 험 + 2배음 + 4행정 맥동
+        if let motorHz = profile.motorHz,
+           let motorStart = profile.motorStartSeconds,
+           let motorDuration = profile.motorDurationSeconds,
+           motorDuration > 0 {
+            let startSample = max(0, Int((motorStart * Double(sampleRate)).rounded()))
+            let motorSamples = Int((motorDuration * Double(sampleRate)).rounded())
+            let endSample = min(count, startSample + motorSamples)
+            if startSample < endSample {
+                var n = startSample
+                while n < endSample {
+                    let t = Double(n - startSample) / Double(sampleRate)
+                    let progress = t / motorDuration
+                    let attack = min(1.0, t / 0.02)
+                    let release = min(1.0, (motorDuration - t) / 0.06)
+                    let wobble = 0.68 + 0.32 * sin(2.0 * Double.pi * 28.0 * t)
+                    let hum = sin(2.0 * Double.pi * motorHz * t)
+                        + 0.42 * sin(2.0 * Double.pi * motorHz * 2.03 * t)
+                        + 0.18 * sin(2.0 * Double.pi * motorHz * 3.1 * t)
+                    let hiss = pseudoNoise(n, seed: 991) * 0.10
+                    mix[n] += (hum * 0.55 + hiss) * wobble * attack * release * profile.motorAmplitude * (1.0 - progress * 0.15)
+                    n += 1
+                }
+            }
+        }
+
+        // 3) 페이드 아웃(클릭 방지) + 피크 정규화
+        let fadeSamples = min(count / 4, Int(0.006 * Double(sampleRate)))
+        if fadeSamples > 0 {
+            for i in 0..<fadeSamples {
+                let gain = Double(i) / Double(fadeSamples)
+                mix[count - 1 - i] *= gain
+            }
+        }
+        let peak = mix.map { abs($0) }.max() ?? 0
+        let gain: Double = peak > 0.92 ? 0.92 / peak : 1.0
+        var output = [Int16](repeating: 0, count: count)
+        for i in 0..<count {
+            let value = max(-1.0, min(1.0, mix[i] * gain))
+            output[i] = Int16((value * 32767.0).rounded())
+        }
+        return output
+    }
+
+    /// 결정적 의사 난수 (-1...1) — 같은 인덱스/시드면 항상 같은 값을 돌려준다.
+    private static func pseudoNoise(_ index: Int, seed: UInt32) -> Double {
+        var x = UInt32(truncatingIfNeeded: index) &+ seed &* 2654435761
+        x ^= x << 13
+        x ^= x >> 17
+        x ^= x << 5
+        let normalized = Double(x & 0xFFFF) / 32767.5 - 1.0
+        return normalized
     }
 }

@@ -2415,4 +2415,143 @@ final class RetroLeicaCamTests: XCTestCase {
         XCTAssertEqual(canonMeta.focalLengthMM, 48)
         XCTAssertEqual(canonMeta.filterName, "캐논 IXY")
     }
+
+    func testShutterSoundWAVHeaderProfilesAndDialClick() {
+        // 설정 기본값 및 Codable
+        XCTAssertTrue(RetroSettings().soundEffectsEnabled)
+        var settings = RetroSettings()
+        settings.soundEffectsEnabled = false
+        if let data = try? JSONEncoder().encode(settings),
+           let decoded = try? JSONDecoder().decode(RetroSettings.self, from: data) {
+            XCTAssertFalse(decoded.soundEffectsEnabled)
+            XCTAssertEqual(decoded, settings)
+        } else {
+            XCTFail("RetroSettings soundEffectsEnabled Codable 왕복 실패")
+        }
+
+        // 브랜드별 셔터 프로파일 매핑
+        let leica = ShutterSoundCatalog.profile(for: .leica)
+        XCTAssertEqual(leica.style, .clothShutter)
+        XCTAssertEqual(leica.displayName, "tchak")
+        XCTAssertEqual(leica.impactCount, 2)
+        XCTAssertFalse(leica.hasMotor)
+
+        for theme in [CameraBrandTheme.canon, .nikon, .fuji, .fujiX100, .contax, .kodak] {
+            let profile = ShutterSoundCatalog.profile(for: theme)
+            XCTAssertEqual(profile.style, .metalSLR, "\(theme)")
+            XCTAssertEqual(profile.displayName, "ka-chak")
+            XCTAssertEqual(profile.impactCount, 2)
+            XCTAssertFalse(profile.hasMotor)
+        }
+
+        let hasselblad = ShutterSoundCatalog.profile(for: .hasselblad)
+        XCTAssertEqual(hasselblad.style, .mediumFormatLeaf)
+        XCTAssertEqual(hasselblad.displayName, "klunk")
+        XCTAssertGreaterThanOrEqual(hasselblad.impactCount, 2)
+        XCTAssertFalse(hasselblad.hasMotor)
+        XCTAssertGreaterThan(hasselblad.durationSeconds, leica.durationSeconds)
+
+        let polaroid = ShutterSoundCatalog.profile(for: .polaroid)
+        XCTAssertEqual(polaroid.style, .instantMotor)
+        XCTAssertEqual(polaroid.displayName, "chik-whir")
+        XCTAssertTrue(polaroid.hasMotor)
+        XCTAssertNotNil(polaroid.motorHz)
+        XCTAssertGreaterThan(polaroid.motorDurationSeconds ?? 0, 0.2)
+        XCTAssertGreaterThan(polaroid.durationSeconds, hasselblad.durationSeconds)
+        XCTAssertGreaterThan(polaroid.impactCount, 0)
+
+        let ccd = ShutterSoundCatalog.profile(for: .retroCCD)
+        XCTAssertEqual(ccd.style, .compactDigital)
+        XCTAssertEqual(ccd.displayName, "click")
+        XCTAssertEqual(ccd.impactCount, 1)
+
+        let dial = ShutterSoundCatalog.dialClick
+        XCTAssertEqual(dial.style, .dialClick)
+        XCTAssertEqual(dial.impactCount, 1)
+        XCTAssertLessThan(dial.durationSeconds, 0.06)
+        XCTAssertEqual(ShutterSoundCatalog.profile(for: .dialClick), dial)
+        XCTAssertEqual(ShutterSoundCatalog.shutterProfiles.count, 5)
+        XCTAssertEqual(
+            ShutterSoundCatalog.shutterProfiles.map { $0.style },
+            [.clothShutter, .metalSLR, .mediumFormatLeaf, .instantMotor, .compactDigital]
+        )
+        XCTAssertEqual(ShutterSoundCatalog.profile(for: .canonPortrait), ShutterSoundCatalog.profile(for: .canon))
+        XCTAssertEqual(ShutterSoundCatalog.profile(for: .polaroidSX70), polaroid)
+        XCTAssertEqual(ShutterSoundCatalog.profile(for: .hasselblad500), hasselblad)
+
+        // 모든 테마가 프로파일을 가지고, 임팩트 오프셋은 정렬되어 프로파일 길이 안에 있다.
+        for theme in CameraBrandTheme.allCases {
+            let profile = ShutterSoundCatalog.profile(for: theme)
+            XCTAssertFalse(profile.displayName.isEmpty, "\(theme)")
+            XCTAssertGreaterThan(profile.durationSeconds, 0, "\(theme)")
+            XCTAssertGreaterThan(profile.impactCount, 0, "\(theme)")
+            XCTAssertEqual(profile.impactOffsets, profile.impactOffsets.sorted(), "\(theme)")
+            for offset in profile.impactOffsets {
+                XCTAssertGreaterThanOrEqual(offset, 0, "\(theme)")
+                XCTAssertLessThan(offset, profile.durationSeconds, "\(theme)")
+            }
+            XCTAssertTrue(ShutterSoundStyle.allCases.contains(profile.style))
+        }
+
+        // 16-bit PCM WAV 헤더 · 길이 · 파형 검증
+        let profiles = ShutterSoundCatalog.shutterProfiles + [dial]
+        var wavByStyle: [ShutterSoundStyle: Data] = [:]
+        for profile in profiles {
+            let wav = ShutterSoundSynthesizer.wavData(for: profile)
+            wavByStyle[profile.style] = wav
+            XCTAssertGreaterThan(wav.count, 44, "\(profile.style)")
+            XCTAssertEqual(String(bytes: [UInt8](wav[0..<4]), encoding: .ascii), "RIFF")
+            XCTAssertEqual(String(bytes: [UInt8](wav[8..<12]), encoding: .ascii), "WAVE")
+            XCTAssertEqual(String(bytes: [UInt8](wav[12..<16]), encoding: .ascii), "fmt ")
+            XCTAssertEqual(String(bytes: [UInt8](wav[36..<40]), encoding: .ascii), "data")
+            guard let info = ShutterSoundSynthesizer.inspect(wav) else {
+                XCTFail("WAV 헤더 파싱 실패: \(profile.style)")
+                continue
+            }
+            XCTAssertEqual(info.audioFormat, 1)
+            XCTAssertEqual(info.channels, 1)
+            XCTAssertEqual(info.sampleRate, 44100)
+            XCTAssertEqual(info.byteRate, 88200)
+            XCTAssertEqual(info.blockAlign, 2)
+            XCTAssertEqual(info.bitsPerSample, 16)
+            XCTAssertEqual(info.dataByteCount, info.sampleCount * 2)
+            XCTAssertEqual(wav.count, 44 + info.dataByteCount)
+            XCTAssertEqual(info.sampleCount, Int((profile.durationSeconds * 44100.0).rounded()))
+            XCTAssertEqual(info.durationSeconds, profile.durationSeconds, accuracy: 1.0 / 44100.0)
+            XCTAssertEqual(ShutterSoundSynthesizer.samples(fromWAV: wav).count, info.sampleCount)
+            let peak = ShutterSoundSynthesizer.peakAmplitude(inWAV: wav)
+            XCTAssertGreaterThan(peak, 1500, "\(profile.style)")
+            XCTAssertLessThanOrEqual(peak, 32767)
+            XCTAssertGreaterThan(ShutterSoundSynthesizer.rmsAmplitude(inWAV: wav), 120, "\(profile.style)")
+            // 같은 프로파일은 항상 같은 결정적 파형
+            XCTAssertEqual(ShutterSoundSynthesizer.wavData(for: profile), wav)
+        }
+
+        // 스타일별 파형이 서로 다르다
+        XCTAssertNotEqual(wavByStyle[.clothShutter], wavByStyle[.metalSLR])
+        XCTAssertNotEqual(wavByStyle[.metalSLR], wavByStyle[.mediumFormatLeaf])
+        XCTAssertNotEqual(wavByStyle[.mediumFormatLeaf], wavByStyle[.instantMotor])
+        XCTAssertNotEqual(wavByStyle[.instantMotor], wavByStyle[.compactDigital])
+        XCTAssertNotEqual(wavByStyle[.dialClick], wavByStyle[.clothShutter])
+        XCTAssertEqual(Set(profiles.map { $0.style }).count, 6)
+
+        // 길이 순서: 다이얼 < 콤팩트 < 천막 < 금속 SLR < 중형 리프 < 즉석 모터
+        XCTAssertLessThan(dial.durationSeconds, ccd.durationSeconds)
+        XCTAssertLessThan(ccd.durationSeconds, leica.durationSeconds)
+        XCTAssertLessThan(leica.durationSeconds, ShutterSoundCatalog.metalSLR.durationSeconds)
+        XCTAssertLessThan(ShutterSoundCatalog.metalSLR.durationSeconds, hasselblad.durationSeconds)
+        XCTAssertLessThan(hasselblad.durationSeconds, polaroid.durationSeconds)
+
+        // 잘못된 WAV 방어
+        XCTAssertNil(ShutterSoundSynthesizer.inspect(Data()))
+        XCTAssertNil(ShutterSoundSynthesizer.inspect(Data("RIFF".utf8)))
+        XCTAssertNil(ShutterSoundSynthesizer.inspect(Data(repeating: 0, count: 64)))
+        XCTAssertTrue(ShutterSoundSynthesizer.samples(fromWAV: Data()).isEmpty)
+        XCTAssertEqual(ShutterSoundSynthesizer.peakAmplitude(inWAV: Data()), 0)
+        XCTAssertEqual(ShutterSoundSynthesizer.rmsAmplitude(inWAV: Data()), 0)
+
+        for style in ShutterSoundStyle.allCases {
+            XCTAssertFalse(style.koreanDescription.isEmpty)
+        }
+    }
 }

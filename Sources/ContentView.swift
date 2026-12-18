@@ -1120,7 +1120,6 @@ struct CaptureModeToggleView: View {
                 Button {
                     guard !isRecording else { return }
                     mode = item
-                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
                 } label: {
                     HStack(spacing: 3) {
                         Image(systemName: item.symbolName)
@@ -1309,7 +1308,6 @@ struct BodyModeSwitchView: View {
                 ForEach(BodyMode.allCases) { item in
                     Button {
                         mode = item
-                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
                     } label: {
                         Text(item.shortTitle)
                             .font(.system(size: 9, weight: .heavy, design: .monospaced))
@@ -1956,6 +1954,17 @@ struct QuickMenuGridView: View {
                     isActive: settings.histogramEnabled
                 ) {
                     camera.settings.histogramEnabled.toggle()
+                }
+                QuickTile(
+                    title: "사운드",
+                    value: settings.soundEffectsEnabled ? "ON" : "OFF",
+                    systemName: settings.soundEffectsEnabled ? "speaker.wave.2.fill" : "speaker.slash.fill",
+                    isActive: settings.soundEffectsEnabled
+                ) {
+                    camera.settings.soundEffectsEnabled.toggle()
+                    if camera.settings.soundEffectsEnabled {
+                        camera.playSoundTogglePreview()
+                    }
                 }
             }
         }

@@ -76,6 +76,7 @@ final class CameraManager: NSObject, ObservableObject {
     private let videoOutput = AVCaptureVideoDataOutput()
     private let movieOutput = AVCaptureMovieFileOutput()
     private let engine = RetroFilterEngine.shared
+    private let soundEngine = ShutterSoundEngine.shared
 
     private var audioInput: AVCaptureDeviceInput?
     private var recordingTimer: Timer?
@@ -213,6 +214,53 @@ final class CameraManager: NSObject, ObservableObject {
                 self?.applyCaptureMode(mode)
             }
         }
+        // 다이얼/필터/줌/조리개 등 조작 변경 시 기계식 클릭 틱 + 햅틱
+        if didChangeDialOrFilterControls(from: oldValue) {
+            soundEngine.playDialClickWithHaptic(enabled: settings.soundEffectsEnabled)
+        }
+    }
+
+    /// 다이얼/필터/줌/조리개/노출 등 사용자 조작으로 간주하는 설정 변경 여부.
+    /// (카메라 전면/후면 전환·사운드 토글 자체는 제외하고 별도로 처리한다.)
+    private func didChangeDialOrFilterControls(from oldValue: RetroSettings) -> Bool {
+        oldValue.bodyMode != settings.bodyMode
+            || oldValue.leicaPreset != settings.leicaPreset
+            || oldValue.ccdPreset != settings.ccdPreset
+            || oldValue.canonPreset != settings.canonPreset
+            || oldValue.nikonPreset != settings.nikonPreset
+            || oldValue.fujiPreset != settings.fujiPreset
+            || oldValue.focalLength != settings.focalLength
+            || oldValue.aspectRatio != settings.aspectRatio
+            || abs(oldValue.exposureEV - settings.exposureEV) > 0.0001
+            || oldValue.flashMode != settings.flashMode
+            || oldValue.timer != settings.timer
+            || oldValue.torch != settings.torch
+            || oldValue.apertureBlur != settings.apertureBlur
+            || oldValue.physicalAperture != settings.physicalAperture
+            || oldValue.zoomLevel != settings.zoomLevel
+            || oldValue.photoResolution != settings.photoResolution
+            || oldValue.exposureMode != settings.exposureMode
+            || abs(oldValue.manualShutterSeconds - settings.manualShutterSeconds) > 1e-9
+            || abs(oldValue.manualISO - settings.manualISO) > 0.0001
+            || abs(oldValue.ccdGrainStrength - settings.ccdGrainStrength) > 0.0001
+            || abs(oldValue.ccdVignetteStrength - settings.ccdVignetteStrength) > 0.0001
+            || oldValue.ccdDateStampYearStyle != settings.ccdDateStampYearStyle
+            || oldValue.captureMode != settings.captureMode
+            || oldValue.leicaWatermarkEnabled != settings.leicaWatermarkEnabled
+            || oldValue.leicaFrameLinesEnabled != settings.leicaFrameLinesEnabled
+            || oldValue.leicaGridEnabled != settings.leicaGridEnabled
+            || oldValue.leicaHorizonEnabled != settings.leicaHorizonEnabled
+            || oldValue.ccdDateStampEnabled != settings.ccdDateStampEnabled
+            || oldValue.polaroidFrameEnabled != settings.polaroidFrameEnabled
+            || oldValue.camcorderOverlayEnabled != settings.camcorderOverlayEnabled
+            || oldValue.histogramEnabled != settings.histogramEnabled
+    }
+
+    /// Q 퀵메뉴에서 사운드를 ON으로 전환했을 때 미리듣기 클릭을 재생한다.
+    func playSoundTogglePreview() {
+        guard settings.soundEffectsEnabled else { return }
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        soundEngine.playTogglePreview(enabled: true)
     }
 
     /// 물리 조리개를 지원하지 않는 렌즈/기기(예: 1x 외 줌, 전면 카메라, 구형 아이폰)에서는
@@ -720,7 +768,7 @@ final class CameraManager: NSObject, ObservableObject {
 
     private func startRecording() {
         guard !permissionDenied, isSessionRunning else { return }
-        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        soundEngine.playDialClickWithHaptic(enabled: currentSettingsSnapshot.soundEffectsEnabled)
         let snapshot = currentSettingsSnapshot
         let timestamp = Date()
         let begin: () -> Void = { [weak self] in
@@ -771,7 +819,7 @@ final class CameraManager: NSObject, ObservableObject {
 
     func stopRecording() {
         guard isRecording || isMovieRecording else { return }
-        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        soundEngine.playDialClickWithHaptic(enabled: currentSettingsSnapshot.soundEffectsEnabled)
         stopRecordingTimer()
         DispatchQueue.main.async { [weak self] in
             self?.isRecording = false
@@ -806,6 +854,7 @@ final class CameraManager: NSObject, ObservableObject {
         }
         let next: CameraPosition = settings.cameraPosition == .back ? .front : .back
         settings.cameraPosition = next
+        soundEngine.playDialClickWithHaptic(enabled: settings.soundEffectsEnabled)
     }
 
     func shutterTapped() {
@@ -864,7 +913,8 @@ final class CameraManager: NSObject, ObservableObject {
         let snapshot = currentSettingsSnapshot
         pendingPhotoSettings = snapshot
         pendingPhotoTimestamp = Date()
-        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        // 브랜드별 기계식 셔터음 + 햅틱 (Leica tchak · Canon/Nikon/Fuji ka-chak · Hasselblad klunk · Polaroid chik-whir)
+        soundEngine.playShutterWithHaptic(for: snapshot.brandTheme, enabled: snapshot.soundEffectsEnabled)
         let flashMode = snapshot.flashMode.avFlashMode
         let torchEffectiveOn = snapshot.effectiveTorchMode(hasTorch: true) == .on
 

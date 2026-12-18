@@ -87,7 +87,13 @@
 
 - `FilmLook.brandTheme` → `CameraBrandTheme` 매핑으로 **필름 룩을 바꾸면 라이브 카메라 UI(상단 LCD, 컨트롤 데크, 셔터/포인트 컬러, 뷰파인더 가이드)가 실시간으로 바뀝니다** (`ContentView`의 `RetroPalette` Environment 주입).
 - 라이브 카메라 바디 스위치(LEICA·CCD·CANON·NIKON·FUJI·KODAK·500C/M·CONTAX·SX-70)와 프리셋 휠, Q 메뉴에서 모든 룩을 선택할 수 있고, 후편집·4컷 포토부스·동영상 필터에도 동일하게 반영됩니다.
-- `RetroSettings`는 `canonPreset`, `nikonPreset`, `fujiPreset`, `captureMode`, `camcorderOverlayEnabled`, `polaroidFrameEnabled`를 추가로 저장하며 Codable로 왕복 직렬화됩니다.
+- `RetroSettings`는 `canonPreset`, `nikonPreset`, `fujiPreset`, `captureMode`, `camcorderOverlayEnabled`, `polaroidFrameEnabled`, `soundEffectsEnabled`를 추가로 저장하며 Codable로 왕복 직렬화됩니다.
+
+### 6. 🔊 브랜드별 기계식 셔터음 + 다이얼 클릭음 (`ShutterSoundEngine`)
+- 외부 음원 파일 없이 메모리 상에서 16-bit PCM 모노 WAV(44.1kHz) `Data`를 합성해 `AVAudioPlayer(data:)`로 재생합니다(`ShutterSoundSynthesizer`, `ShutterSoundCatalog`, `ShutterSoundEngine`).
+- 브랜드별 셔터음: **Leica** 묵직하고 짧은 천막 셔터 `tchak` · **Canon / Nikon / Fuji / Contax / Kodak** 경쾌한 금속 SLR 미러 `ka-chak` · **Hasselblad 500C/M** 중형 리프 셔터 + 미러 덤프 `klunk` · **Polaroid SX-70** 셔터 클릭 + 즉석 필름 배출 모터 `chik-whir` · **CCD 2004** 콤팩트 클릭 `click`.
+- 다이얼/필터/줌/조리개/노출 변경 시 짧은 기계식 클릭 틱음(스로틀 적용) + `UIImpactFeedbackGenerator` 햅틱이 함께 동작합니다.
+- **Q 퀵메뉴 → 사운드(ON/OFF)**: `RetroSettings.soundEffectsEnabled`(기본 `true`). ON으로 전환할 때 미리듣기 클릭이 재생됩니다.
 
 ---
 
@@ -106,6 +112,7 @@ projects/RetroLeicaCam/
 │   ├── PhysicalApertureBridge.swift # iOS 27 물리 가변 조리개 Objective-C 런타임 셀렉터/KVC 브리지
 │   ├── PhotoMetadataLoader.swift   # ImageIO EXIF(초점거리·조리개·셔터·ISO·촬영일시) 리더
 │   ├── VideoFilmProcessor.swift    # 녹화 영상 필름 색감·그레인·90s 오버레이 후처리(최대 해상도로 필터 합성)
+│   ├── ShutterSoundEngine.swift    # 메모리 합성 16-bit PCM WAV를 AVAudioPlayer(data:)로 재생하는 브랜드별 셔터음·다이얼 클릭 엔진
 │   ├── ContentView.swift           # DSLR 스타일 가로·세로 반응형 UI + 브랜드 적응형 테마(RetroPalette) + PHOTO/VIDEO 토글/뷰파인더 오버레이
 │   ├── FilmLookPicker.swift        # FilmLook 선택 칩 스트립 · 0~100% 강도 슬라이더 공통 UI
 │   ├── PostEditorSheet.swift       # 앨범 사진 불러와 필름 강도·EXIF 편집·라이카 인화 프레임 저장
@@ -113,7 +120,7 @@ projects/RetroLeicaCam/
 │   ├── FilmRollSheet.swift         # 필름 롤 · 밀착 인화지(Contact Sheet) · ★ 베스트 필터 · 후편집/4컷/삭제
 │   └── GalleryImportView.swift     # PhotosPicker 갤러리 가져오기 + 필터/프레임 적용·저장
 ├── Tests/
-│   └── RetroLeicaCamTests.swift    # 단위 테스트 51개 (기존 40 + FilmLook/캐논·니콘 특성, 강도 블렌딩, EXIF, 인화/폴라로이드/4컷 레이아웃, 캠코더 타임코드/레시피, 브랜드 테마, FilmRollStore)
+│   └── RetroLeicaCamTests.swift    # 단위 테스트 52개 (기존 40 + FilmLook/캐논·니콘 특성, 강도 블렌딩, EXIF, 인화/폴라로이드/4컷 레이아웃, 캠코더 타임코드/레시피, 브랜드 테마, FilmRollStore, 셔터음 WAV/프로파일)
 └── .github/workflows/build-ios.yml # GitHub Actions 미서명 .ipa 빌드 워크플로
 ```
 
@@ -129,7 +136,7 @@ xcodebuild test -project RetroLeicaCam.xcodeproj -scheme RetroLeicaCam \
 ```
 
 ### Linux Swift 6.1 순수 로직 하네스 (이 저장소 밖 로컬 하네스로 수행)
-이 개발 환경(Linux)에서는 `Models.swift`와 `Tests/RetroLeicaCamTests.swift`를 Swift 6.1 `-swift-version 5`로 컴파일해 **51개 테스트 전부 통과**를 확인했습니다. SwiftUI/AVFoundation/CoreImage 파일은 `swiftc -parse` 문법 검사를 통과했고, iOS 전용 파일(`PhysicalApertureBridge`, `RetroOverlayRenderer`, `RetroFilterEngine`, `PhotoMetadataLoader`, `VideoFilmProcessor`, `CameraManager`)은 스텁 모듈 기반 타입 체크(`IOS_TYPECHECK_OK`)도 통과했습니다. SwiftUI 시트(`PostEditorSheet`, `PhotoBoothSheet`, `FilmRollSheet`, `ContentView`)는 `swiftc -parse`까지만 검증했습니다.
+이 개발 환경(Linux)에서는 `Models.swift`와 `Tests/RetroLeicaCamTests.swift`를 Swift 6.1 `-swift-version 5`로 컴파일해 **52개 테스트 전부 통과**를 확인했습니다. SwiftUI/AVFoundation/CoreImage 파일은 `swiftc -parse` 문법 검사를 통과했고, iOS 전용 파일(`PhysicalApertureBridge`, `RetroOverlayRenderer`, `RetroFilterEngine`, `PhotoMetadataLoader`, `VideoFilmProcessor`, `ShutterSoundEngine`, `CameraManager`)은 스텁 모듈 기반 타입 체크(`IOS_TYPECHECK_OK`)도 통과했습니다. SwiftUI 시트(`PostEditorSheet`, `PhotoBoothSheet`, `FilmRollSheet`, `ContentView`)는 `swiftc -parse`까지만 검증했습니다.
 
 신규 테스트 핵심:
 - **FilmLook 카탈로그(17종)·브랜드 테마 매핑**과 모든 룩의 `apply(filmLook:)` 연동
@@ -141,6 +148,7 @@ xcodebuild test -project RetroLeicaCam.xcodeproj -scheme RetroLeicaCam \
 - **캠코더 타임코드(`REC 00:00`)**·90s 오버레이 날짜/시각 포맷·동영상 후처리 레시피
 - **CameraBrandTheme 10종**(색상/플래그/실시간 설정 연동) 및 신규 바디 LCD 판독값
 - **FilmRollStore** 저장·썸네일·동영상·재오픈 복원·★ 베스트 필터·삭제·파일 정리
+- **기계식 셔터음**: 16-bit PCM WAV 헤더(RIFF/WAVE/fmt/data, 44.1kHz·모노·16bit)·길이·무음 아님/클리핑 없음·결정적 합성·브랜드별 프로파일(tchak/ka-chak/klunk/chik-whir/click/틱) 및 다이얼 클릭 길이
 
 단위 테스트가 검증하는 핵심:
 - **필터 픽셀 변환**: STD(중립 회색 균형), VIV(채도/선명도 상승), CHR(깊은 암부·낮은 채도·필름 톤), MONO(모든 채널 일치·고대비), CCD 2004(시안/그린 섀도·따뜻한 하이라이트), SOFT GLOW(강한 블룸·할레이션·하이라이트 리프트), COOL(쿨톤/블루 시프트)

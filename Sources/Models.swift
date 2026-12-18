@@ -2247,8 +2247,29 @@ public struct RetroSettings: Equatable, Codable {
     public var polaroidFrameEnabled: Bool = true
     /// 브랜드별 기계식 셔터음 · 다이얼 클릭음 ON/OFF
     public var soundEffectsEnabled: Bool = true
+    /// 촬영 시간/날짜 각인 옵션 (2026.12.18 22:35)
+    public var timeStampEnabled: Bool = true
+    /// 촬영 장소 각인 옵션 (예: 부산 수영구 광안동)
+    public var locationStampEnabled: Bool = true
+    /// 현재/마지막으로 조회한 읽기 좋은 지역명 (CLGeocoder)
+    public var locationLabel: String? = nil
 
     public init() {}
+
+    /// 현재 옵션(시간/장소 ON/OFF)에 따른 각인 문구. 꺼져 있으면 빈 문자열.
+    public func stampLine(
+        for date: Date = Date(),
+        calendar: Calendar = DateStampFormatter.defaultCalendar(),
+        place: String? = nil
+    ) -> String {
+        StampFormatter.line(
+            date: date,
+            calendar: calendar,
+            place: place ?? locationLabel,
+            includeTime: timeStampEnabled,
+            includeLocation: locationStampEnabled
+        )
+    }
 
     /// 지속광 라이트 사용 가능 여부 (전면 카메라는 비활성/무시)
     public var torchAvailable: Bool {
@@ -2507,7 +2528,8 @@ public struct RetroSettings: Equatable, Codable {
             aperture: resolvedApertureLabel(physicalApertureSupported: physicalApertureSupported),
             preset: leicaPreset,
             date: date,
-            calendar: calendar
+            calendar: calendar,
+            stampLine: stampLine(for: date, calendar: calendar)
         )
     }
 
@@ -2837,6 +2859,70 @@ public enum DateStampFormatter {
     }
 }
 
+// MARK: - Time / Place Stamp Formatter
+
+/// 촬영 시간/날짜와 장소를 사진 워터마크·인화 프레임·4컷 포토부스 하단에
+/// `2026.12.18 22:35 · 부산 광안리` 형태로 각인하기 위한 포맷터.
+///
+/// 두 옵션은 각각 독립적으로 켜고 끌 수 있다.
+/// - 시간/날짜 각인 ON  → `2026.12.18 22:35`
+/// - 장소 각인 ON      → `부산 광안리`
+/// - 둘 다 ON          → `2026.12.18 22:35 · 부산 광안리`
+/// - 꺼져 있으면 해당 항목을 생략하고, 모두 꺼져 있으면 빈 문자열을 돌려준다.
+public enum StampFormatter {
+    /// 시간/날짜 각인 문구: "2026.12.18 22:35"
+    public static func dateTimeText(for date: Date, calendar: Calendar = DateStampFormatter.defaultCalendar()) -> String {
+        let dateText = DateStampFormatter.leicaDateText(for: date, calendar: calendar)
+        let timeText = DateStampFormatter.leicaTimeText(for: date, calendar: calendar)
+        return "\(dateText) \(timeText)"
+    }
+
+    /// 장소명 정리: 앞뒤 공백 제거, 연속 공백 1칸, "대한민국 " 접두 제거. 비면 nil.
+    public static func normalizePlace(_ place: String?) -> String? {
+        guard let place = place else { return nil }
+        var cleaned = place.trimmingCharacters(in: .whitespacesAndNewlines)
+        cleaned = cleaned.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+        for prefix in ["대한민국 ", "South Korea "] where cleaned.hasPrefix(prefix) {
+            cleaned = String(cleaned.dropFirst(prefix.count)).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return cleaned.isEmpty ? nil : cleaned
+    }
+
+    /// 옵션에 따라 각인 한 줄을 만든다. 켜진 항목이 없거나 값이 없으면 빈 문자열을 돌려준다.
+    public static func line(
+        date: Date,
+        calendar: Calendar = DateStampFormatter.defaultCalendar(),
+        place: String? = nil,
+        includeTime: Bool = true,
+        includeLocation: Bool = true
+    ) -> String {
+        var parts: [String] = []
+        if includeTime { parts.append(dateTimeText(for: date, calendar: calendar)) }
+        if includeLocation, let normalized = normalizePlace(place) {
+            parts.append(normalized)
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    /// 워터마크/프레임 하단에 각인할 블록을 만든다.
+    /// 기존 날짜 각인 옆에 시간·장소를 덧붙일 때 사용한다.
+    public static func combinedWithExistingDate(
+        existingDateText: String,
+        date: Date,
+        calendar: Calendar = DateStampFormatter.defaultCalendar(),
+        place: String? = nil,
+        includeTime: Bool = false,
+        includeLocation: Bool = false
+    ) -> String {
+        var parts: [String] = []
+        let trimmed = existingDateText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty { parts.append(trimmed) }
+        if includeTime { parts.append(DateStampFormatter.leicaTimeText(for: date, calendar: calendar)) }
+        if includeLocation, let normalized = normalizePlace(place) { parts.append(normalized) }
+        return parts.joined(separator: " · ")
+    }
+}
+
 // MARK: - Leica Frame Metadata
 
 public struct LeicaFrameMetadata: Equatable, Codable {
@@ -2852,6 +2938,8 @@ public struct LeicaFrameMetadata: Equatable, Codable {
     public let dateText: String
     /// 예: "21:03"
     public let timeText: String
+    /// 시간/장소 각인 옵션이 켜져 있을 때의 한 줄 (예: "2026.12.18 22:35 · 부산 광안리")
+    public let stampLine: String
 
     public init(
         cameraLabel: String,
@@ -2861,7 +2949,8 @@ public struct LeicaFrameMetadata: Equatable, Codable {
         lensName: String,
         presetCode: String,
         dateText: String,
-        timeText: String
+        timeText: String,
+        stampLine: String = ""
     ) {
         self.cameraLabel = cameraLabel
         self.focalLengthMM = focalLengthMM
@@ -2871,6 +2960,7 @@ public struct LeicaFrameMetadata: Equatable, Codable {
         self.presetCode = presetCode
         self.dateText = dateText
         self.timeText = timeText
+        self.stampLine = stampLine
     }
 
     public var focalLabel: String { "\(focalLengthMM)mm" }
@@ -2891,7 +2981,8 @@ public enum LeicaFrameMetadataFactory {
         aperture: String,
         preset: LeicaPreset,
         date: Date,
-        calendar: Calendar
+        calendar: Calendar,
+        stampLine: String = ""
     ) -> LeicaFrameMetadata {
         let focalMM = zoomLevel.focalLengthMM
         return LeicaFrameMetadata(
@@ -2902,7 +2993,8 @@ public enum LeicaFrameMetadataFactory {
             lensName: zoomLevel.lensName,
             presetCode: preset.rawValue,
             dateText: DateStampFormatter.leicaDateText(for: date, calendar: calendar),
-            timeText: DateStampFormatter.leicaTimeText(for: date, calendar: calendar)
+            timeText: DateStampFormatter.leicaTimeText(for: date, calendar: calendar),
+            stampLine: stampLine
         )
     }
 
@@ -2911,7 +3003,8 @@ public enum LeicaFrameMetadataFactory {
         focalLength: LeicaFocalLength,
         preset: LeicaPreset,
         date: Date,
-        calendar: Calendar
+        calendar: Calendar,
+        stampLine: String = ""
     ) -> LeicaFrameMetadata {
         LeicaFrameMetadata(
             cameraLabel: cameraLabel,
@@ -2921,7 +3014,8 @@ public enum LeicaFrameMetadataFactory {
             lensName: focalLength.lensName,
             presetCode: preset.rawValue,
             dateText: DateStampFormatter.leicaDateText(for: date, calendar: calendar),
-            timeText: DateStampFormatter.leicaTimeText(for: date, calendar: calendar)
+            timeText: DateStampFormatter.leicaTimeText(for: date, calendar: calendar),
+            stampLine: stampLine
         )
     }
 }
@@ -2946,12 +3040,17 @@ public struct LeicaFrameLayout: Equatable {
     public let presetFontSize: Double
     public let presetFontSizeExtra: Double
     public let footerBackgroundHex: UInt32
+    public let hasStamp: Bool
+    public let stampRect: PixelRect?
+    public let stampFontSize: Double
 
     /// 흰색 하단 여백 프레임의 레이아웃(픽셀 단위)을 계산한다.
-    public static func make(photoWidth: Int, photoHeight: Int, footerHeight overrideFooter: Int? = nil) -> LeicaFrameLayout {
+    public static func make(photoWidth: Int, photoHeight: Int, footerHeight overrideFooter: Int? = nil, hasStamp: Bool = false) -> LeicaFrameLayout {
         let width = max(1, photoWidth)
         let height = max(1, photoHeight)
-        let footer = overrideFooter ?? max(48, Int((Double(width) * 0.115).rounded()))
+        let baseFooter = overrideFooter ?? max(48, Int((Double(width) * 0.115).rounded()))
+        let stampExtra = hasStamp ? max(16, Int((Double(baseFooter) * 0.24).rounded())) : 0
+        let footer = baseFooter + stampExtra
         let outputW = width
         let outputH = height + footer
         let padding = max(10, Int((Double(width) * 0.042).rounded()))
@@ -2986,6 +3085,13 @@ public struct LeicaFrameLayout: Equatable {
         let dateRect = PixelRect(x: rightX, y: topY, width: rightWidth, height: dateHeight)
         let presetRect = PixelRect(x: rightX, y: topY + dateHeight + rowGap, width: rightWidth, height: presetHeight)
 
+        // 시간/장소 각인 줄: 렌즈명 아래 왼쪽 정렬
+        let stampFont = hasStamp ? max(9, Double(footer) * 0.15) : 0.0
+        let stampHeight = hasStamp ? Int((stampFont * 1.25).rounded()) : 0
+        let stampTop = secondaryRect.maxY + rowGap
+        let stampWidth = max(10, width - padding - textX)
+        let stampRect = hasStamp ? PixelRect(x: textX, y: stampTop, width: stampWidth, height: stampHeight) : nil
+
         return LeicaFrameLayout(
             photoWidth: width,
             photoHeight: height,
@@ -3003,7 +3109,10 @@ public struct LeicaFrameLayout: Equatable {
             dateFontSize: dateFont,
             presetFontSize: presetFont,
             presetFontSizeExtra: max(8, Double(footer) * 0.115),
-            footerBackgroundHex: 0xF4F1EA
+            footerBackgroundHex: 0xF4F1EA,
+            hasStamp: hasStamp,
+            stampRect: stampRect,
+            stampFontSize: stampFont
         )
     }
 }
@@ -4118,19 +4227,23 @@ public struct GalleryPrintMetadata: Equatable {
     public let dateText: String
     public let caption: String
     public let lookTitle: String
+    /// 시간/장소 각인 옵션이 켜져 있을 때의 한 줄
+    public let stampLine: String
 
     public init(
         brandLabel: String = "LEICA LUX",
         specLine: String,
         dateText: String,
         caption: String = "",
-        lookTitle: String = ""
+        lookTitle: String = "",
+        stampLine: String = ""
     ) {
         self.brandLabel = brandLabel
         self.specLine = specLine
         self.dateText = dateText
         self.caption = caption
         self.lookTitle = lookTitle
+        self.stampLine = stampLine
     }
 
     /// 우측 상단 날짜 + 룩 이름: "2026.12.18 · 캐논 웜"
@@ -4143,7 +4256,8 @@ public struct GalleryPrintMetadata: Equatable {
         look: FilmLook,
         caption: String = "",
         date: Date = Date(),
-        calendar: Calendar = DateStampFormatter.defaultCalendar()
+        calendar: Calendar = DateStampFormatter.defaultCalendar(),
+        stampLine: String = ""
     ) -> GalleryPrintMetadata {
         let resolvedDate = exif.captureDate ?? date
         let spec = exif.specLine.isEmpty ? look.englishName : exif.specLine
@@ -4152,7 +4266,8 @@ public struct GalleryPrintMetadata: Equatable {
             specLine: spec,
             dateText: DateStampFormatter.leicaDateText(for: resolvedDate, calendar: calendar),
             caption: caption.trimmingCharacters(in: .whitespacesAndNewlines),
-            lookTitle: look.displayName
+            lookTitle: look.displayName,
+            stampLine: stampLine.trimmingCharacters(in: .whitespacesAndNewlines)
         )
     }
 }
@@ -4182,19 +4297,24 @@ public struct GalleryPrintLayout: Equatable {
     public let subInkColorHex: UInt32
     public let separatorColorHex: UInt32
     public let redDotColorHex: UInt32
+    public let hasStamp: Bool
+    public let stampRect: PixelRect?
+    public let stampFontSize: Double
 
     public static func make(
         photoWidth: Int,
         photoHeight: Int,
         style: GalleryPrintFrameStyle,
-        hasCaption: Bool = true
+        hasCaption: Bool = true,
+        hasStamp: Bool = false
     ) -> GalleryPrintLayout {
         let width = max(1, photoWidth)
         let height = max(1, photoHeight)
         let border = max(18, Int((Double(min(width, height)) * 0.045).rounded()))
         let baseFooter = max(64, Int((Double(border) * 2.0).rounded()))
         let captionExtra = hasCaption ? max(28, Int((Double(border) * 0.62).rounded())) : 0
-        let footerHeight = baseFooter + captionExtra
+        let stampExtra = hasStamp ? max(26, Int((Double(border) * 0.58).rounded())) : 0
+        let footerHeight = baseFooter + captionExtra + stampExtra
         let outputWidth = width + border * 2
         let outputHeight = border + height + footerHeight + border
         let photoRect = PixelRect(x: border, y: border, width: width, height: height)
@@ -4230,6 +4350,12 @@ public struct GalleryPrintLayout: Equatable {
         let captionH = hasCaption ? Int((captionFont * 1.3).rounded()) : 0
         let captionRect = PixelRect(x: contentX, y: captionTop, width: contentW, height: captionH)
 
+        // 시간/장소 각인 줄: 문구 아래, 카드가 없으면 바로 아래
+        let stampFont = hasStamp ? max(9, Double(baseFooter) * 0.155) : 0.0
+        let stampH = hasStamp ? Int((stampFont * 1.3).rounded()) : 0
+        let stampTop = captionTop + captionH + (hasCaption ? max(3, Int((Double(baseFooter) * 0.04).rounded())) : 0)
+        let stampRect = hasStamp ? PixelRect(x: contentX, y: stampTop, width: contentW, height: stampH) : nil
+
         return GalleryPrintLayout(
             style: style,
             photoWidth: width,
@@ -4254,7 +4380,10 @@ public struct GalleryPrintLayout: Equatable {
             inkColorHex: style.inkHex,
             subInkColorHex: style.subInkHex,
             separatorColorHex: style.separatorHex,
-            redDotColorHex: style.redDotHex
+            redDotColorHex: style.redDotHex,
+            hasStamp: hasStamp,
+            stampRect: stampRect,
+            stampFontSize: stampFont
         )
     }
 }
@@ -4265,22 +4394,26 @@ public struct PolaroidFrameMetadata: Equatable {
     public let brandLabel: String
     public let caption: String
     public let dateText: String
+    public let stampLine: String
 
-    public init(brandLabel: String = "POLAROID SX-70", caption: String = "", dateText: String = "") {
+    public init(brandLabel: String = "POLAROID SX-70", caption: String = "", dateText: String = "", stampLine: String = "") {
         self.brandLabel = brandLabel
         self.caption = caption
         self.dateText = dateText
+        self.stampLine = stampLine
     }
 
     public static func make(
         caption: String = "",
         date: Date = Date(),
-        calendar: Calendar = DateStampFormatter.defaultCalendar()
+        calendar: Calendar = DateStampFormatter.defaultCalendar(),
+        stampLine: String = ""
     ) -> PolaroidFrameMetadata {
         PolaroidFrameMetadata(
             brandLabel: "POLAROID SX-70",
             caption: caption.trimmingCharacters(in: .whitespacesAndNewlines),
-            dateText: DateStampFormatter.leicaDateText(for: date, calendar: calendar)
+            dateText: DateStampFormatter.leicaDateText(for: date, calendar: calendar),
+            stampLine: stampLine.trimmingCharacters(in: .whitespacesAndNewlines)
         )
     }
 }
@@ -4304,13 +4437,18 @@ public struct PolaroidFrameLayout: Equatable {
     public let hasCaption: Bool
     public let backgroundColorHex: UInt32
     public let inkColorHex: UInt32
+    public let hasStamp: Bool
+    public let stampRect: PixelRect?
+    public let stampFontSize: Double
 
-    public static func make(photoWidth: Int, photoHeight: Int, hasCaption: Bool = false) -> PolaroidFrameLayout {
+    public static func make(photoWidth: Int, photoHeight: Int, hasCaption: Bool = false, hasStamp: Bool = false) -> PolaroidFrameLayout {
         let width = max(1, photoWidth)
         let height = max(1, photoHeight)
         let side = max(18, Int((Double(min(width, height)) * 0.065).rounded()))
         let top = side
-        let bottom = max(64, Int((Double(side) * 3.1).rounded())) + (hasCaption ? max(24, Int((Double(side) * 0.9).rounded())) : 0)
+        let bottom = max(64, Int((Double(side) * 3.1).rounded()))
+            + (hasCaption ? max(24, Int((Double(side) * 0.9).rounded())) : 0)
+            + (hasStamp ? max(26, Int((Double(side) * 0.95).rounded())) : 0)
         let outputWidth = width + side * 2
         let outputHeight = top + height + bottom
         let photoRect = PixelRect(x: side, y: top, width: width, height: height)
@@ -4333,6 +4471,12 @@ public struct PolaroidFrameLayout: Equatable {
         let captionH = hasCaption ? Int((captionFont * 1.3).rounded()) : 0
         let captionRect = PixelRect(x: contentX, y: captionTop, width: contentW, height: captionH)
 
+        // 시간/장소 각인 줄: 문구 아래, 카드가 없으면 바로 아래
+        let stampFont = hasStamp ? max(9, Double(bottom) * 0.10) : 0.0
+        let stampH = hasStamp ? Int((stampFont * 1.25).rounded()) : 0
+        let stampTop = captionRect.maxY + (hasCaption ? max(3, Int((Double(bottom) * 0.025).rounded())) : 0)
+        let stampRect = hasStamp ? PixelRect(x: contentX, y: stampTop, width: contentW, height: stampH) : nil
+
         return PolaroidFrameLayout(
             photoWidth: width,
             photoHeight: height,
@@ -4351,7 +4495,10 @@ public struct PolaroidFrameLayout: Equatable {
             captionFontSize: captionFont,
             hasCaption: hasCaption,
             backgroundColorHex: 0xF7F4EA,
-            inkColorHex: 0x2B2620
+            inkColorHex: 0x2B2620,
+            hasStamp: hasStamp,
+            stampRect: stampRect,
+            stampFontSize: stampFont
         )
     }
 }
@@ -4424,11 +4571,14 @@ public struct PhotoBoothMetadata: Equatable {
     public let dateText: String
     public let caption: String
     public let lookTitle: String
+    /// 시간/장소 각인 옵션이 켜져 있을 때의 한 줄
+    public let stampLine: String
 
-    public init(dateText: String, caption: String = "", lookTitle: String = "") {
+    public init(dateText: String, caption: String = "", lookTitle: String = "", stampLine: String = "") {
         self.dateText = dateText
         self.caption = caption
         self.lookTitle = lookTitle
+        self.stampLine = stampLine
     }
 
     /// 좌측 하단 각인: "2026.12.18 · 캐논 웜"
@@ -4440,12 +4590,14 @@ public struct PhotoBoothMetadata: Equatable {
         date: Date = Date(),
         caption: String = "",
         look: FilmLook? = nil,
-        calendar: Calendar = DateStampFormatter.defaultCalendar()
+        calendar: Calendar = DateStampFormatter.defaultCalendar(),
+        stampLine: String = ""
     ) -> PhotoBoothMetadata {
         PhotoBoothMetadata(
             dateText: DateStampFormatter.leicaDateText(for: date, calendar: calendar),
             caption: caption.trimmingCharacters(in: .whitespacesAndNewlines),
-            lookTitle: look?.displayName ?? ""
+            lookTitle: look?.displayName ?? "",
+            stampLine: stampLine.trimmingCharacters(in: .whitespacesAndNewlines)
         )
     }
 }
@@ -4471,19 +4623,25 @@ public struct PhotoBoothLayout: Equatable {
     public let inkHex: UInt32
     public let subInkHex: UInt32
     public let borderHex: UInt32
+    public let hasStamp: Bool
+    public let stampRect: PixelRect?
+    public let stampFontSize: Double
 
     public static func make(
         mode: PhotoBoothLayoutMode,
         style: PhotoBoothFrameStyle,
         cellWidth: Int,
         cellHeight: Int,
-        hasCaption: Bool = true
+        hasCaption: Bool = true,
+        hasStamp: Bool = false
     ) -> PhotoBoothLayout {
         let cw = max(1, cellWidth)
         let ch = max(1, cellHeight)
         let pad = max(14, Int((Double(min(cw, ch)) * 0.055).rounded()))
         let gutter = max(8, Int((Double(pad) * 0.55).rounded()))
-        let footer = max(48, Int((Double(pad) * 2.2).rounded())) + (hasCaption ? max(20, Int((Double(pad) * 0.7).rounded())) : 0)
+        let footer = max(48, Int((Double(pad) * 2.2).rounded()))
+            + (hasCaption ? max(20, Int((Double(pad) * 0.7).rounded())) : 0)
+            + (hasStamp ? max(24, Int((Double(pad) * 0.9).rounded())) : 0)
         let columns = mode.columns
         let rows = mode.rows
         let outputWidth = pad * 2 + cw * columns + gutter * (columns - 1)
@@ -4516,6 +4674,12 @@ public struct PhotoBoothLayout: Equatable {
         let captionW = max(0, (outputWidth - pad) - captionX)
         let captionRect = PixelRect(x: captionX, y: innerTop + max(0, (dateH - captionH) / 2), width: captionW, height: captionH)
 
+        // 시간/장소 각인 줄: 날짜 줄 아래 왼쪽 정렬
+        let stampFont = hasStamp ? max(9, Double(footer) * 0.17) : 0.0
+        let stampH = hasStamp ? Int((stampFont * 1.25).rounded()) : 0
+        let stampTop = innerTop + dateH + max(4, Int((Double(footer) * 0.05).rounded()))
+        let stampRect = hasStamp ? PixelRect(x: pad, y: stampTop, width: contentW, height: stampH) : nil
+
         return PhotoBoothLayout(
             mode: mode,
             style: style,
@@ -4536,7 +4700,10 @@ public struct PhotoBoothLayout: Equatable {
             backgroundColorHex: style.backgroundHex,
             inkHex: style.inkHex,
             subInkHex: style.subInkHex,
-            borderHex: style.borderHex
+            borderHex: style.borderHex,
+            hasStamp: hasStamp,
+            stampRect: stampRect,
+            stampFontSize: stampFont
         )
     }
 }

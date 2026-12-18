@@ -27,6 +27,10 @@ struct PostEditorSheet: View {
     @State private var isoField: String = ""
     @State private var captureDate: Date = Date()
     @State private var hasCaptureDate = false
+    @State private var stampTimeEnabled: Bool
+    @State private var stampLocationEnabled: Bool
+    @State private var locationField: String = ""
+    @State private var isResolvingLocation = false
     @State private var previewImage: UIImage?
     @State private var isRendering = false
     @State private var isLoadingSource = false
@@ -40,6 +44,9 @@ struct PostEditorSheet: View {
         self.preloadedImage = preloadedImage
         self.preloadedLook = preloadedLook
         _selectedLook = State(initialValue: preloadedLook ?? camera.settings.resolvedFilmLook)
+        _stampTimeEnabled = State(initialValue: camera.settings.timeStampEnabled)
+        _stampLocationEnabled = State(initialValue: camera.settings.locationStampEnabled)
+        _locationField = State(initialValue: camera.settings.locationLabel ?? "")
     }
 
     private struct RenderKey: Equatable {
@@ -55,6 +62,9 @@ struct PostEditorSheet: View {
         let isoField: String
         let hasCaptureDate: Bool
         let captureDate: Date
+        let stampTimeEnabled: Bool
+        let stampLocationEnabled: Bool
+        let locationField: String
     }
 
     private var renderKey: RenderKey {
@@ -70,7 +80,10 @@ struct PostEditorSheet: View {
             shutterField: shutterField,
             isoField: isoField,
             hasCaptureDate: hasCaptureDate,
-            captureDate: captureDate
+            captureDate: captureDate,
+            stampTimeEnabled: stampTimeEnabled,
+            stampLocationEnabled: stampLocationEnabled,
+            locationField: locationField
         )
     }
 
@@ -282,7 +295,15 @@ struct PostEditorSheet: View {
     }
 
     private var frameSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let sampleDate = hasCaptureDate ? captureDate : Date()
+        let sampleStamp = StampFormatter.line(
+            date: sampleDate,
+            calendar: DateStampFormatter.defaultCalendar(),
+            place: locationField,
+            includeTime: stampTimeEnabled,
+            includeLocation: stampLocationEnabled
+        )
+        return VStack(alignment: .leading, spacing: 8) {
             Toggle(isOn: $frameEnabled) {
                 Text("라이카 갤러리 인화 프레임")
                     .font(.system(size: 11, weight: .bold, design: .monospaced))
@@ -327,11 +348,56 @@ struct PostEditorSheet: View {
                     .padding(.vertical, 9)
                     .background(RoundedRectangle(cornerRadius: 6).fill(palette.panel))
                     .overlay(RoundedRectangle(cornerRadius: 6).stroke(palette.amber.opacity(0.3), lineWidth: 0.8))
-                Text("하단 여백에 LEICA LUX · \(editedExif.specLine.isEmpty ? selectedLook.englishName : editedExif.specLine) · 날짜\(caption.isEmpty ? "" : " · 문구")가 각인됩니다.")
+                Text("하단 여백에 LEICA LUX · \(editedExif.specLine.isEmpty ? selectedLook.englishName : editedExif.specLine) · 날짜\(caption.isEmpty ? "" : " · 문구")\(sampleStamp.isEmpty ? "" : " · \(sampleStamp)")가 각인됩니다.")
                     .font(.system(size: 9, weight: .medium))
                     .foregroundColor(palette.textDim)
                     .fixedSize(horizontal: false, vertical: true)
             }
+
+            Divider().overlay(palette.amber.opacity(0.2))
+
+            // 시간/날짜 · 장소 각인 옵션
+            Toggle(isOn: $stampTimeEnabled) {
+                Text("시간/날짜 각인 (2026.12.18 22:35)")
+                    .font(.system(size: 11, weight: .bold, design: .monospaced))
+                    .foregroundColor(palette.lcdBright)
+            }
+            .toggleStyle(SwitchToggleStyle(tint: palette.amber))
+            Toggle(isOn: $stampLocationEnabled) {
+                Text("장소 각인 (예: 부산 광안리)")
+                    .font(.system(size: 11, weight: .bold, design: .monospaced))
+                    .foregroundColor(palette.lcdBright)
+            }
+            .toggleStyle(SwitchToggleStyle(tint: palette.amber))
+            if stampLocationEnabled {
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 5) {
+                        Text("장소 텍스트")
+                            .font(.system(size: 8.5, weight: .bold, design: .monospaced))
+                            .foregroundColor(palette.textDim)
+                        Spacer()
+                        if isResolvingLocation {
+                            ProgressView().tint(palette.amber).scaleEffect(0.6)
+                        }
+                    }
+                    TextField("예: 부산 광안리", text: $locationField)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundColor(palette.lcdBright)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 9)
+                        .background(RoundedRectangle(cornerRadius: 6).fill(palette.panel))
+                        .overlay(RoundedRectangle(cornerRadius: 6).stroke(palette.amber.opacity(0.3), lineWidth: 0.8))
+                    Text("사진의 EXIF GPS가 있으면 지역명을 자동으로 채웁니다. 위치 권한이 없거나 GPS가 없으면 직접 입력할 수 있습니다.")
+                        .font(.system(size: 8.5, weight: .medium))
+                        .foregroundColor(palette.textDim)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Text("하단 각인 미리보기: \(sampleStamp.isEmpty ? "없음 (옵션 꺼짐)" : sampleStamp)")
+                .font(.system(size: 9, weight: .semibold, design: .monospaced))
+                .foregroundColor(sampleStamp.isEmpty ? palette.textDim : palette.amber)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
         }
         .padding(10)
         .background(RoundedRectangle(cornerRadius: 8).fill(Color(hex: 0x121316)))
@@ -373,7 +439,7 @@ struct PostEditorSheet: View {
         }
     }
 
-    private func applyLoaded(image: UIImage, exif: PhotoEXIFMetadata) {
+    private func applyLoaded(image: UIImage, exif: PhotoEXIFMetadata, latitude: Double? = nil, longitude: Double? = nil) {
         sourceImage = image
         sourceVersion += 1
         focalField = exif.focalLengthMM.map { value in
@@ -392,6 +458,16 @@ struct PostEditorSheet: View {
             hasCaptureDate = true
         } else {
             hasCaptureDate = false
+        }
+        // EXIF GPS 좌표가 있으면 CLGeocoder로 지역명을 자동으로 채운다.
+        if let latitude = latitude, let longitude = longitude {
+            isResolvingLocation = true
+            LocationStampProvider.shared.resolvePlace(latitude: latitude, longitude: longitude) { label in
+                self.isResolvingLocation = false
+                if let label = label, !label.isEmpty {
+                    self.locationField = label
+                }
+            }
         }
         didSave = false
         errorMessage = nil
@@ -412,9 +488,14 @@ struct PostEditorSheet: View {
                     }
                     return
                 }
-                let exif = PhotoMetadataLoader.load(from: data)
+                let loaded = PhotoMetadataLoader.load(from: data)
                 await MainActor.run {
-                    self.applyLoaded(image: image, exif: exif)
+                    self.applyLoaded(
+                        image: image,
+                        exif: loaded.metadata,
+                        latitude: loaded.latitude,
+                        longitude: loaded.longitude
+                    )
                 }
             } catch {
                 await MainActor.run {
@@ -441,6 +522,13 @@ struct PostEditorSheet: View {
         let exif = editedExif
         let captionText = caption
         let date = hasCaptureDate ? captureDate : Date()
+        let stampLine = StampFormatter.line(
+            date: date,
+            calendar: DateStampFormatter.defaultCalendar(),
+            place: locationField,
+            includeTime: stampTimeEnabled,
+            includeLocation: stampLocationEnabled
+        )
         let grain = camera.settings.ccdGrainStrength
         let vignette = camera.settings.ccdVignetteStrength
         isRendering = true
@@ -456,6 +544,7 @@ struct PostEditorSheet: View {
                 style: style,
                 caption: captionText,
                 date: date,
+                stampLine: stampLine,
                 maxDimension: 1400
             )
             DispatchQueue.main.async {
@@ -481,6 +570,13 @@ struct PostEditorSheet: View {
         let exif = editedExif
         let captionText = caption
         let date = hasCaptureDate ? captureDate : Date()
+        let stampLine = StampFormatter.line(
+            date: date,
+            calendar: DateStampFormatter.defaultCalendar(),
+            place: locationField,
+            includeTime: stampTimeEnabled,
+            includeLocation: stampLocationEnabled
+        )
         let grain = camera.settings.ccdGrainStrength
         let vignette = camera.settings.ccdVignetteStrength
         DispatchQueue.global(qos: .userInitiated).async {
@@ -495,6 +591,7 @@ struct PostEditorSheet: View {
                 style: style,
                 caption: captionText,
                 date: date,
+                stampLine: stampLine,
                 maxDimension: nil
             )
             DispatchQueue.main.async {
@@ -529,6 +626,7 @@ enum PostEditorRenderer {
         style: GalleryPrintFrameStyle,
         caption: String,
         date: Date,
+        stampLine: String = "",
         maxDimension: CGFloat?
     ) -> UIImage? {
         guard let edited = RetroFilterEngine.shared.renderEdited(
@@ -544,14 +642,15 @@ enum PostEditorRenderer {
         guard frameEnabled else { return edited }
         // 폴라로이드 SX-70 룩은 즉석 화이트 하단 여백 프레임이 자동으로 어울린다.
         if look.isInstantFilm {
-            let polaroidMetadata = PolaroidFrameMetadata.make(caption: caption, date: date)
+            let polaroidMetadata = PolaroidFrameMetadata.make(caption: caption, date: date, stampLine: stampLine)
             return PolaroidFrameRenderer.compose(photo: edited, metadata: polaroidMetadata)
         }
         let metadata = GalleryPrintMetadata.make(
             exif: exif,
             look: look,
             caption: caption,
-            date: date
+            date: date,
+            stampLine: stampLine
         )
         return GalleryPrintRenderer.compose(photo: edited, metadata: metadata, style: style)
     }

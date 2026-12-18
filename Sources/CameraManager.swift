@@ -77,6 +77,7 @@ final class CameraManager: NSObject, ObservableObject {
     private let movieOutput = AVCaptureMovieFileOutput()
     private let engine = RetroFilterEngine.shared
     private let soundEngine = ShutterSoundEngine.shared
+    private let locationStampProvider = LocationStampProvider.shared
 
     private var audioInput: AVCaptureDeviceInput?
     private var recordingTimer: Timer?
@@ -218,6 +219,24 @@ final class CameraManager: NSObject, ObservableObject {
         if didChangeDialOrFilterControls(from: oldValue) {
             soundEngine.playDialClickWithHaptic(enabled: settings.soundEffectsEnabled)
         }
+        // 장소 각인 옵션을 켜면 현재 위치의 짧은 지역명을 갱신한다.
+        if !oldValue.locationStampEnabled && settings.locationStampEnabled {
+            refreshLocationIfNeeded(force: true)
+        }
+    }
+
+    /// 촬영 장소 각인 옵션이 켜져 있을 때 현재 위치의 짧은 지역명을 비동기로 갱신한다.
+    /// 위치 권한이 없거나 조회에 실패해도 조용히 지나가며 촬영/저장을 막지 않는다.
+    func refreshLocationIfNeeded(force: Bool = false) {
+        guard settings.locationStampEnabled else { return }
+        locationStampProvider.requestCurrentPlace(force: force) { [weak self] label in
+            guard let self, let label, !label.isEmpty else { return }
+            DispatchQueue.main.async {
+                if self.settings.locationLabel != label {
+                    self.settings.locationLabel = label
+                }
+            }
+        }
     }
 
     /// 다이얼/필터/줌/조리개/노출 등 사용자 조작으로 간주하는 설정 변경 여부.
@@ -285,6 +304,7 @@ final class CameraManager: NSObject, ObservableObject {
     func start() {
         registerOrientationObserver()
         syncInterfaceOrientation()
+        refreshLocationIfNeeded()
 
         switch AVCaptureDevice.authorizationStatus(for: .video) {
         case .authorized:

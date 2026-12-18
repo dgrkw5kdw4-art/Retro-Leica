@@ -2554,4 +2554,153 @@ final class RetroLeicaCamTests: XCTestCase {
             XCTAssertFalse(style.koreanDescription.isEmpty)
         }
     }
+
+    // MARK: - Time / Place Stamp (new option)
+
+    func testStampFormatterBuildsTimeAndPlaceWithIndependentToggles() {
+        let calendar = makeCalendar()
+        let date = makeDate(year: 2026, month: 12, day: 18, hour: 22, minute: 35, calendar: calendar)
+        XCTAssertEqual(StampFormatter.dateTimeText(for: date, calendar: calendar), "2026.12.18 22:35")
+
+        // 둘 다 ON + 장소 → "2026.12.18 22:35 · 부산 광안리"
+        XCTAssertEqual(
+            StampFormatter.line(date: date, calendar: calendar, place: "부산 광안리", includeTime: true, includeLocation: true),
+            "2026.12.18 22:35 · 부산 광안리"
+        )
+        // 시간만 ON
+        XCTAssertEqual(
+            StampFormatter.line(date: date, calendar: calendar, place: "부산 광안리", includeTime: true, includeLocation: false),
+            "2026.12.18 22:35"
+        )
+        // 장소만 ON
+        XCTAssertEqual(
+            StampFormatter.line(date: date, calendar: calendar, place: "부산 광안리", includeTime: false, includeLocation: true),
+            "부산 광안리"
+        )
+        // 둘 다 OFF → 빈 문자열
+        XCTAssertEqual(
+            StampFormatter.line(date: date, calendar: calendar, place: "부산 광안리", includeTime: false, includeLocation: false),
+            ""
+        )
+        // 장소 미확보 시: 시간만 ON이면 시간만, 장소만 ON이면 빈 문자열
+        XCTAssertEqual(
+            StampFormatter.line(date: date, calendar: calendar, place: nil, includeTime: true, includeLocation: true),
+            "2026.12.18 22:35"
+        )
+        XCTAssertEqual(
+            StampFormatter.line(date: date, calendar: calendar, place: "   ", includeTime: false, includeLocation: true),
+            ""
+        )
+        // 장소명 정리
+        XCTAssertEqual(StampFormatter.normalizePlace("  대한민국   이천시  신둔면 "), "이천시 신둔면")
+        XCTAssertNil(StampFormatter.normalizePlace("   "))
+        XCTAssertNil(StampFormatter.normalizePlace(nil))
+        XCTAssertEqual(
+            StampFormatter.combinedWithExistingDate(
+                existingDateText: "2026.12.18",
+                date: date,
+                calendar: calendar,
+                place: "이천시 신둔면",
+                includeTime: false,
+                includeLocation: true
+            ),
+            "2026.12.18 · 이천시 신둔면"
+        )
+    }
+
+    func testStampTogglesApplyToSettingsMetadataAndFrames() {
+        let calendar = makeCalendar()
+        let date = makeDate(year: 2026, month: 12, day: 18, hour: 22, minute: 35, calendar: calendar)
+
+        // 기본값: 시간/장소 각인 모두 ON
+        var settings = RetroSettings()
+        XCTAssertTrue(settings.timeStampEnabled)
+        XCTAssertTrue(settings.locationStampEnabled)
+        XCTAssertNil(settings.locationLabel)
+        settings.locationLabel = "이천시 신둔면"
+        XCTAssertEqual(settings.stampLine(for: date, calendar: calendar), "2026.12.18 22:35 · 이천시 신둔면")
+
+        // Q 메뉴에서 시간만 끔
+        settings.timeStampEnabled = false
+        XCTAssertEqual(settings.stampLine(for: date, calendar: calendar), "이천시 신둔면")
+        // 장소도 끔 → 각인 생략
+        settings.locationStampEnabled = false
+        XCTAssertEqual(settings.stampLine(for: date, calendar: calendar), "")
+        // 다시 시간만 켬
+        settings.timeStampEnabled = true
+        XCTAssertEqual(settings.stampLine(for: date, calendar: calendar), "2026.12.18 22:35")
+
+        // 설정값 Codable 저장/복원
+        let encoded = try? JSONEncoder().encode(settings)
+        let decoded = encoded.flatMap { try? JSONDecoder().decode(RetroSettings.self, from: $0) }
+        XCTAssertEqual(decoded?.timeStampEnabled, true)
+        XCTAssertEqual(decoded?.locationStampEnabled, false)
+        XCTAssertEqual(decoded?.locationLabel, "이천시 신둔면")
+
+        // Leica 메타데이터에 각인 문구가 반영된다
+        var metaSettings = RetroSettings()
+        metaSettings.locationLabel = "이천시 신둔면"
+        let meta = metaSettings.leicaMetadata(for: date, calendar: calendar)
+        XCTAssertEqual(meta.signature, "LEICA LUX · 24mm f/1.48")
+        XCTAssertEqual(meta.stampLine, "2026.12.18 22:35 · 이천시 신둔면")
+        let withStamp = LeicaFrameMetadataFactory.make(
+            focalLength: .mm35,
+            preset: metaSettings.leicaPreset,
+            date: date,
+            calendar: calendar,
+            stampLine: "2026.12.18 22:35 · 부산 광안리"
+        )
+        XCTAssertEqual(withStamp.stampLine, "2026.12.18 22:35 · 부산 광안리")
+
+        // Leica 프레임: 각인 줄이 있으면 하단 여백이 늘고 stampRect가 여백 안에 들어간다
+        let plainLayout = LeicaFrameLayout.make(photoWidth: 3000, photoHeight: 2000, hasStamp: false)
+        let stampLayout = LeicaFrameLayout.make(photoWidth: 3000, photoHeight: 2000, hasStamp: true)
+        XCTAssertGreaterThan(stampLayout.footerHeight, plainLayout.footerHeight)
+        XCTAssertEqual(stampLayout.outputWidth, 3000)
+        XCTAssertTrue(stampLayout.hasStamp)
+        guard let stampRect = stampLayout.stampRect else {
+            XCTFail("Leica stampRect missing")
+            return
+        }
+        XCTAssertGreaterThanOrEqual(stampRect.y, 2000)
+        XCTAssertLessThanOrEqual(stampRect.maxY, stampLayout.outputHeight)
+        XCTAssertEqual(stampRect.x, stampLayout.secondaryRect.x)
+        XCTAssertGreaterThanOrEqual(stampRect.y, stampLayout.secondaryRect.maxY)
+        XCTAssertGreaterThan(stampLayout.stampFontSize, 0)
+        XCTAssertNil(plainLayout.stampRect)
+
+        // 갤러리 인화 프레임
+        let galleryPlain = GalleryPrintLayout.make(photoWidth: 3000, photoHeight: 2000, style: .white, hasCaption: false, hasStamp: false)
+        let galleryStamp = GalleryPrintLayout.make(photoWidth: 3000, photoHeight: 2000, style: .white, hasCaption: false, hasStamp: true)
+        XCTAssertGreaterThan(galleryStamp.footerHeight, galleryPlain.footerHeight)
+        XCTAssertNotNil(galleryStamp.stampRect)
+        XCTAssertLessThanOrEqual(galleryStamp.stampRect?.maxY ?? .max, galleryStamp.outputHeight)
+        let gMeta = GalleryPrintMetadata.make(
+            exif: PhotoEXIFMetadata(captureDate: date),
+            look: .leicaSTD,
+            date: date,
+            calendar: calendar,
+            stampLine: "2026.12.18 22:35 · 부산 광안리"
+        )
+        XCTAssertEqual(gMeta.stampLine, "2026.12.18 22:35 · 부산 광안리")
+
+        // 폴라로이드 프레임
+        let polPlain = PolaroidFrameLayout.make(photoWidth: 2000, photoHeight: 2000, hasStamp: false)
+        let polStamp = PolaroidFrameLayout.make(photoWidth: 2000, photoHeight: 2000, hasStamp: true)
+        XCTAssertGreaterThan(polStamp.bottomBorder, polPlain.bottomBorder)
+        XCTAssertNotNil(polStamp.stampRect)
+        XCTAssertLessThanOrEqual(polStamp.stampRect?.maxY ?? .max, polStamp.outputHeight)
+        let pMeta = PolaroidFrameMetadata.make(date: date, calendar: calendar, stampLine: "2026.12.18 22:35 · 부산 광안리")
+        XCTAssertEqual(pMeta.stampLine, "2026.12.18 22:35 · 부산 광안리")
+
+        // 4컷 포토부스
+        let boothPlain = PhotoBoothLayout.make(mode: .grid2x2, style: .white, cellWidth: 1080, cellHeight: 1350, hasCaption: false, hasStamp: false)
+        let boothStamp = PhotoBoothLayout.make(mode: .grid2x2, style: .white, cellWidth: 1080, cellHeight: 1350, hasCaption: false, hasStamp: true)
+        XCTAssertGreaterThan(boothStamp.footerHeight, boothPlain.footerHeight)
+        XCTAssertNotNil(boothStamp.stampRect)
+        XCTAssertLessThanOrEqual(boothStamp.stampRect?.maxY ?? .max, boothStamp.outputHeight)
+        XCTAssertGreaterThanOrEqual(boothStamp.stampRect?.y ?? 0, boothStamp.dateRect.maxY)
+        let bMeta = PhotoBoothMetadata.make(date: date, look: .leicaSTD, calendar: calendar, stampLine: "2026.12.18 22:35 · 부산 광안리")
+        XCTAssertEqual(bMeta.stampLine, "2026.12.18 22:35 · 부산 광안리")
+    }
 }

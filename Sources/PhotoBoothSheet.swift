@@ -35,6 +35,9 @@ struct PhotoBoothSheet: View {
         let layoutMode: PhotoBoothLayoutMode
         let frameStyle: PhotoBoothFrameStyle
         let caption: String
+        let stampTimeEnabled: Bool
+        let stampLocationEnabled: Bool
+        let locationField: String
     }
 
     @State private var source: BoothSource = .album
@@ -46,6 +49,9 @@ struct PhotoBoothSheet: View {
     @State private var layoutMode: PhotoBoothLayoutMode = .grid2x2
     @State private var frameStyle: PhotoBoothFrameStyle = .white
     @State private var caption: String = ""
+    @State private var stampTimeEnabled: Bool
+    @State private var stampLocationEnabled: Bool
+    @State private var locationField: String
     @State private var rollItems: [FilmRollItem] = []
     @State private var previewImage: UIImage?
     @State private var isRendering = false
@@ -58,6 +64,9 @@ struct PhotoBoothSheet: View {
         self.camera = camera
         _boothLook = State(initialValue: preselectedLook ?? camera.settings.resolvedFilmLook)
         _selectedImages = State(initialValue: preselectedImage.map { [$0] } ?? [])
+        _stampTimeEnabled = State(initialValue: camera.settings.timeStampEnabled)
+        _stampLocationEnabled = State(initialValue: camera.settings.locationStampEnabled)
+        _locationField = State(initialValue: camera.settings.locationLabel ?? "")
     }
 
     private var boothKey: BoothKey {
@@ -67,7 +76,10 @@ struct PhotoBoothSheet: View {
             intensity: intensity,
             layoutMode: layoutMode,
             frameStyle: frameStyle,
-            caption: caption
+            caption: caption,
+            stampTimeEnabled: stampTimeEnabled,
+            stampLocationEnabled: stampLocationEnabled,
+            locationField: locationField
         )
     }
 
@@ -371,13 +383,52 @@ struct PhotoBoothSheet: View {
     }
 
     private var captionSection: some View {
-        TextField("하단 문구 (선택) — 예: 겨울 나들이, 부산", text: $caption)
-            .font(.system(size: 12, weight: .semibold))
-            .foregroundColor(palette.lcdBright)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 9)
-            .background(RoundedRectangle(cornerRadius: 6).fill(palette.panel))
-            .overlay(RoundedRectangle(cornerRadius: 6).stroke(palette.amber.opacity(0.3), lineWidth: 0.8))
+        let sampleStamp = StampFormatter.line(
+            date: Date(),
+            calendar: DateStampFormatter.defaultCalendar(),
+            place: locationField,
+            includeTime: stampTimeEnabled,
+            includeLocation: stampLocationEnabled
+        )
+        return VStack(alignment: .leading, spacing: 8) {
+            TextField("하단 문구 (선택) — 예: 겨울 나들이, 부산", text: $caption)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundColor(palette.lcdBright)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 9)
+                .background(RoundedRectangle(cornerRadius: 6).fill(palette.panel))
+                .overlay(RoundedRectangle(cornerRadius: 6).stroke(palette.amber.opacity(0.3), lineWidth: 0.8))
+
+            Toggle(isOn: $stampTimeEnabled) {
+                Text("시간/날짜 각인")
+                    .font(.system(size: 10, weight: .bold, design: .monospaced))
+                    .foregroundColor(palette.lcdBright)
+            }
+            .toggleStyle(SwitchToggleStyle(tint: palette.amber))
+            Toggle(isOn: $stampLocationEnabled) {
+                Text("장소 각인")
+                    .font(.system(size: 10, weight: .bold, design: .monospaced))
+                    .foregroundColor(palette.lcdBright)
+            }
+            .toggleStyle(SwitchToggleStyle(tint: palette.amber))
+            if stampLocationEnabled {
+                TextField("장소 텍스트 (예: 부산 광안리)", text: $locationField)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(palette.lcdBright)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 9)
+                    .background(RoundedRectangle(cornerRadius: 6).fill(palette.panel))
+                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(palette.amber.opacity(0.3), lineWidth: 0.8))
+            }
+            Text("하단 각인: \(sampleStamp.isEmpty ? "없음 (옵션 꺼짐)" : sampleStamp)")
+                .font(.system(size: 9, weight: .semibold, design: .monospaced))
+                .foregroundColor(sampleStamp.isEmpty ? palette.textDim : palette.amber)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+        }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Color(hex: 0x121316)))
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(palette.amber.opacity(0.25), lineWidth: 0.8))
     }
 
     private var previewSection: some View {
@@ -495,6 +546,13 @@ struct PhotoBoothSheet: View {
         let grain = camera.settings.ccdGrainStrength
         let vignette = camera.settings.ccdVignetteStrength
         let date = Date()
+        let stampLine = StampFormatter.line(
+            date: date,
+            calendar: DateStampFormatter.defaultCalendar(),
+            place: locationField,
+            includeTime: stampTimeEnabled,
+            includeLocation: stampLocationEnabled
+        )
         isRendering = true
         DispatchQueue.global(qos: .userInitiated).async {
             let rendered = PhotoBoothComposer.render(
@@ -507,6 +565,7 @@ struct PhotoBoothSheet: View {
                 style: style,
                 caption: captionText,
                 date: date,
+                stampLine: stampLine,
                 cellWidth: 220,
                 cellHeight: 275,
                 maxDimension: 480
@@ -536,6 +595,13 @@ struct PhotoBoothSheet: View {
         let grain = camera.settings.ccdGrainStrength
         let vignette = camera.settings.ccdVignetteStrength
         let date = Date()
+        let stampLine = StampFormatter.line(
+            date: date,
+            calendar: DateStampFormatter.defaultCalendar(),
+            place: locationField,
+            includeTime: stampTimeEnabled,
+            includeLocation: stampLocationEnabled
+        )
         DispatchQueue.global(qos: .userInitiated).async {
             let finalImage = PhotoBoothComposer.render(
                 images: images,
@@ -547,6 +613,7 @@ struct PhotoBoothSheet: View {
                 style: style,
                 caption: captionText,
                 date: date,
+                stampLine: stampLine,
                 cellWidth: 1080,
                 cellHeight: 1350,
                 maxDimension: 1600
@@ -582,6 +649,7 @@ enum PhotoBoothComposer {
         style: PhotoBoothFrameStyle,
         caption: String,
         date: Date,
+        stampLine: String = "",
         cellWidth: Int,
         cellHeight: Int,
         maxDimension: CGFloat?
@@ -601,7 +669,7 @@ enum PhotoBoothComposer {
             }
             edited.append(graded)
         }
-        let metadata = PhotoBoothMetadata.make(date: date, caption: caption, look: look)
+        let metadata = PhotoBoothMetadata.make(date: date, caption: caption, look: look, stampLine: stampLine)
         return PhotoBoothRenderer.compose(
             images: edited,
             mode: mode,

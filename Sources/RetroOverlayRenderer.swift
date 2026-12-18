@@ -23,7 +23,7 @@ enum LeicaFrameRenderer {
         let photoHeight = Int(photo.size.height.rounded())
         guard photoWidth > 0, photoHeight > 0 else { return photo }
 
-        let layout = LeicaFrameLayout.make(photoWidth: photoWidth, photoHeight: photoHeight)
+        let layout = LeicaFrameLayout.make(photoWidth: photoWidth, photoHeight: photoHeight, hasStamp: !metadata.stampLine.isEmpty)
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         format.opaque = true
@@ -99,6 +99,18 @@ enum LeicaFrameRenderer {
                 tracking: 1.0,
                 monospaced: true
             )
+            if layout.hasStamp, let stampRect = layout.stampRect {
+                drawText(
+                    metadata.stampLine,
+                    in: stampRect,
+                    fontSize: CGFloat(layout.stampFontSize),
+                    weight: .semibold,
+                    color: subInkColor,
+                    alignment: .left,
+                    tracking: 0,
+                    monospaced: true
+                )
+            }
         }
     }
 
@@ -143,7 +155,7 @@ enum DateStampRenderer {
     static let glowColor = UIColor(hex: 0xFF3A1E)
     static let hotCoreColor = UIColor(hex: 0xFFD38A)
 
-    static func compose(photo: UIImage, text: String) -> UIImage {
+    static func compose(photo: UIImage, text: String, extraLine: String = "") -> UIImage {
         let width = Int(photo.size.width.rounded())
         let height = Int(photo.size.height.rounded())
         guard width > 0, height > 0, !text.isEmpty else { return photo }
@@ -188,6 +200,29 @@ enum DateStampRenderer {
                     height: CGFloat(r.height) - inset * 2
                 )
                 UIBezierPath(roundedRect: rect, cornerRadius: dotRectSize * 0.15).fill()
+            }
+
+            // 시간/장소 각인 (옵션 ON일 때만) — LED 날짜 스탬프 위에 주황 모노스페이스 한 줄
+            let trimmedExtra = extraLine.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmedExtra.isEmpty {
+                let font = max(10, CGFloat(width) * 0.030)
+                let baseline = CGFloat(layout.originY) - max(6, font * 0.5)
+                let textRect = PixelRect(
+                    x: layout.trailingMargin,
+                    y: Int((baseline - font * 0.85).rounded()),
+                    width: max(10, width - layout.trailingMargin * 2),
+                    height: Int((font * 1.25).rounded())
+                )
+                OverlayTextDrawer.draw(
+                    trimmedExtra,
+                    in: textRect,
+                    fontSize: font,
+                    weight: .semibold,
+                    color: UIColor(hex: 0xFFC66B),
+                    alignment: .right,
+                    tracking: 0,
+                    monospaced: true
+                )
             }
         }
     }
@@ -265,11 +300,13 @@ enum GalleryPrintRenderer {
         guard photoWidth > 0, photoHeight > 0 else { return photo }
 
         let hasCaption = !metadata.caption.isEmpty
+        let hasStamp = !metadata.stampLine.isEmpty
         let layout = GalleryPrintLayout.make(
             photoWidth: photoWidth,
             photoHeight: photoHeight,
             style: style,
-            hasCaption: hasCaption
+            hasCaption: hasCaption,
+            hasStamp: hasStamp
         )
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
@@ -351,6 +388,18 @@ enum GalleryPrintRenderer {
                     tracking: 0.2
                 )
             }
+            if hasStamp, let stampRect = layout.stampRect {
+                OverlayTextDrawer.draw(
+                    metadata.stampLine,
+                    in: stampRect,
+                    fontSize: CGFloat(layout.stampFontSize),
+                    weight: .semibold,
+                    color: ink,
+                    alignment: .left,
+                    tracking: 0,
+                    monospaced: true
+                )
+            }
         }
     }
 }
@@ -365,10 +414,12 @@ enum PolaroidFrameRenderer {
         guard photoWidth > 0, photoHeight > 0 else { return photo }
 
         let hasCaption = !metadata.caption.isEmpty
+        let hasStamp = !metadata.stampLine.isEmpty
         let layout = PolaroidFrameLayout.make(
             photoWidth: photoWidth,
             photoHeight: photoHeight,
-            hasCaption: hasCaption
+            hasCaption: hasCaption,
+            hasStamp: hasStamp
         )
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
@@ -421,6 +472,18 @@ enum PolaroidFrameRenderer {
                     alignment: .left
                 )
             }
+            if hasStamp, let stampRect = layout.stampRect {
+                OverlayTextDrawer.draw(
+                    metadata.stampLine,
+                    in: stampRect,
+                    fontSize: CGFloat(layout.stampFontSize),
+                    weight: .semibold,
+                    color: softInk,
+                    alignment: .left,
+                    tracking: 0,
+                    monospaced: true
+                )
+            }
         }
     }
 }
@@ -439,12 +502,14 @@ enum PhotoBoothRenderer {
     ) -> UIImage? {
         guard images.count >= 4 else { return nil }
         let hasCaption = !metadata.caption.isEmpty
+        let hasStamp = !metadata.stampLine.isEmpty
         let layout = PhotoBoothLayout.make(
             mode: mode,
             style: style,
             cellWidth: cellWidth,
             cellHeight: cellHeight,
-            hasCaption: hasCaption
+            hasCaption: hasCaption,
+            hasStamp: hasStamp
         )
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
@@ -494,6 +559,18 @@ enum PhotoBoothRenderer {
                     weight: .medium,
                     color: subInk,
                     alignment: .right
+                )
+            }
+            if hasStamp, let stampRect = layout.stampRect {
+                OverlayTextDrawer.draw(
+                    metadata.stampLine,
+                    in: stampRect,
+                    fontSize: CGFloat(layout.stampFontSize),
+                    weight: .semibold,
+                    color: ink,
+                    alignment: .left,
+                    tracking: 0,
+                    monospaced: true
                 )
             }
         }

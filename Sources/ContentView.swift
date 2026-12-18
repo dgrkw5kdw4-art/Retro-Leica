@@ -547,7 +547,7 @@ struct ViewfinderContainer: View {
                                 DateStampPreviewView(settings: settings, size: size)
                             }
                             if settings.bodyMode == .polaroid && settings.polaroidFrameEnabled {
-                                PolaroidFooterPreviewView(size: size)
+                                PolaroidFooterPreviewView(settings: settings, size: size)
                             }
                             if palette.theme.usesWaistLevelSquareFinder {
                                 WaistLevelFinderOverlayView()
@@ -689,20 +689,28 @@ struct ViewfinderContainer: View {
 
     private func levelBottomPadding(size: CGSize, settings: RetroSettings) -> CGFloat {
         if settings.bodyMode == .leica && settings.leicaWatermarkEnabled {
-            return max(28, size.width * 0.115) + 8
+            let base = max(28, size.width * 0.115)
+            let extra = settings.stampLine(for: Date()).isEmpty ? 0 : max(14, base * 0.24)
+            return base + extra + 8
         }
         if settings.bodyMode == .polaroid && settings.polaroidFrameEnabled {
-            return max(30, size.width * 0.16) + 8
+            let base = max(30, size.width * 0.16)
+            let extra = settings.stampLine(for: Date()).isEmpty ? 0 : max(12, base * 0.28)
+            return base + extra + 8
         }
         return size.height * 0.115
     }
 
     private func zoomBarBottomPadding(size: CGSize, settings: RetroSettings) -> CGFloat {
         if settings.bodyMode == .leica && settings.leicaWatermarkEnabled {
-            return max(28, size.width * 0.115) + 6
+            let base = max(28, size.width * 0.115)
+            let extra = settings.stampLine(for: Date()).isEmpty ? 0 : max(14, base * 0.24)
+            return base + extra + 6
         }
         if settings.bodyMode == .polaroid && settings.polaroidFrameEnabled {
-            return max(34, size.width * 0.16) + 6
+            let base = max(34, size.width * 0.16)
+            let extra = settings.stampLine(for: Date()).isEmpty ? 0 : max(12, base * 0.28)
+            return base + extra + 6
         }
         return max(34, size.height * 0.10)
     }
@@ -938,7 +946,9 @@ struct LeicaFooterPreviewView: View {
 
     var body: some View {
         let metadata = settings.leicaMetadata(for: Date())
-        let footerHeight = max(28, size.width * 0.115)
+        let stampLine = metadata.stampLine
+        let baseFooter = max(28, size.width * 0.115)
+        let footerHeight = baseFooter + (stampLine.isEmpty ? 0 : max(14, baseFooter * 0.24))
         VStack {
             Spacer()
             HStack(spacing: size.width * 0.012) {
@@ -956,6 +966,13 @@ struct LeicaFooterPreviewView: View {
                         .foregroundColor(Color(hex: 0x55575C))
                         .lineLimit(1)
                         .minimumScaleFactor(0.6)
+                    if !stampLine.isEmpty {
+                        Text(stampLine)
+                            .font(.system(size: max(5, size.width * 0.0175), weight: .semibold, design: .monospaced))
+                            .foregroundColor(Color(hex: 0x55575C))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.6)
+                    }
                 }
                 Spacer(minLength: 4)
                 VStack(alignment: .trailing, spacing: 0) {
@@ -984,9 +1001,20 @@ struct DateStampPreviewView: View {
     let size: CGSize
 
     var body: some View {
-        let text = settings.ccdDateStampText(for: Date())
-        VStack {
+        let now = Date()
+        let text = settings.ccdDateStampText(for: now)
+        let extra = settings.stampLine(for: now)
+        VStack(alignment: .trailing, spacing: 2) {
             Spacer()
+            if !extra.isEmpty {
+                Text(extra)
+                    .font(.system(size: max(6, size.width * 0.026), weight: .heavy, design: .monospaced))
+                    .foregroundColor(Color(hex: 0xFFC66B))
+                    .shadow(color: Color.black.opacity(0.8), radius: 2)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                    .padding(.trailing, size.width * 0.035)
+            }
             HStack {
                 Spacer()
                 Text(text)
@@ -1029,28 +1057,39 @@ struct CountdownOverlayView: View {
 /// 폴라로이드 SX-70 즉석 화이트 하단 여백 실시간 미리보기
 struct PolaroidFooterPreviewView: View {
     @Environment(\.retroPalette) private var palette
+    let settings: RetroSettings
     let size: CGSize
 
     var body: some View {
         let side = max(4, size.width * 0.065)
-        VStack(spacing: 0) {
+        let now = Date()
+        let stampLine = settings.stampLine(for: now)
+        let baseHeight = max(28, size.width * 0.16)
+        let height = baseHeight + (stampLine.isEmpty ? 0 : max(12, baseHeight * 0.28))
+        VStack(alignment: .leading, spacing: 1) {
             Spacer(minLength: 0)
             HStack {
                 Text("POLAROID SX-70")
                     .font(.system(size: max(6, size.width * 0.026), weight: .semibold))
                     .foregroundColor(Color(hex: 0x2B2620))
                 Spacer()
-                Text(DateStampFormatter.leicaDateText(for: Date(), calendar: DateStampFormatter.defaultCalendar()))
+                Text(DateStampFormatter.leicaDateText(for: now, calendar: DateStampFormatter.defaultCalendar()))
                     .font(.system(size: max(5, size.width * 0.020), weight: .medium, design: .monospaced))
                     .foregroundColor(Color(hex: 0x6E665C))
             }
-            .padding(.horizontal, max(8, size.width * 0.05))
-            .padding(.top, max(4, size.width * 0.02))
+            if !stampLine.isEmpty {
+                Text(stampLine)
+                    .font(.system(size: max(5, size.width * 0.017), weight: .semibold, design: .monospaced))
+                    .foregroundColor(Color(hex: 0x6E665C))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+            }
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, side)
+        .padding(.horizontal, max(8, size.width * 0.05))
+        .padding(.top, max(4, size.width * 0.02))
         .padding(.bottom, max(3, side * 0.5))
-        .frame(width: size.width, height: max(28, size.width * 0.16))
+        .frame(width: size.width, height: height)
         .background(Color(hex: 0xF7F4EA))
         .allowsHitTesting(false)
     }
@@ -1964,6 +2003,25 @@ struct QuickMenuGridView: View {
                     camera.settings.soundEffectsEnabled.toggle()
                     if camera.settings.soundEffectsEnabled {
                         camera.playSoundTogglePreview()
+                    }
+                }
+                QuickTile(
+                    title: "시간각인",
+                    value: settings.timeStampEnabled ? "ON" : "OFF",
+                    systemName: "clock",
+                    isActive: settings.timeStampEnabled
+                ) {
+                    camera.settings.timeStampEnabled.toggle()
+                }
+                QuickTile(
+                    title: "장소각인",
+                    value: settings.locationStampEnabled ? "ON" : "OFF",
+                    systemName: "location",
+                    isActive: settings.locationStampEnabled
+                ) {
+                    camera.settings.locationStampEnabled.toggle()
+                    if camera.settings.locationStampEnabled {
+                        camera.refreshLocationIfNeeded()
                     }
                 }
             }

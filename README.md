@@ -95,6 +95,14 @@
 - 다이얼/필터/줌/조리개/노출 변경 시 짧은 기계식 클릭 틱음(스로틀 적용) + `UIImpactFeedbackGenerator` 햅틱이 함께 동작합니다.
 - **Q 퀵메뉴 → 사운드(ON/OFF)**: `RetroSettings.soundEffectsEnabled`(기본 `true`). ON으로 전환할 때 미리듣기 클릭이 재생됩니다.
 
+### 7. 📍 시간·장소 각인 옵션 (`StampFormatter` · `LocationStampProvider`)
+- `RetroSettings.timeStampEnabled` / `locationStampEnabled`(기본 모두 `true`). **Q 퀵메뉴 → 시간각인 · 장소각인(ON/OFF)** 타일로 바로 켜고 끕니다.
+- 켜진 항목만 `2026.12.18 22:35 · 부산 광안리` 형태로 한 줄 각인합니다(시간만/장소만 ON도 지원, 둘 다 OFF면 생략).
+- 라이카 워터마크 프레임 · CCD LED 날짜 스탬프 위 줄 · 갤러리 인화 프레임 · 폴라로이드 프레임 · 4컷 포토부스 하단에 반영됩니다.
+- `CoreLocation`(`CLLocationManager` + `CLGeocoder`)으로 현재 위치의 짧은 지역명(예: `이천시 신둔면`, `부산 수영구 광안동`)을 비동기 조회·캐시합니다. 위치 권한이 거부되어도 촬영/저장은 정상 동작하고 장소만 생략됩니다.
+- 후편집(`PostEditorSheet`)·4컷 포토부스(`PhotoBoothSheet`)에는 **시간/날짜 각인 · 장소 각인** 토글과 직접 수정 가능한 장소 텍스트 필드가 있고, `PhotoMetadataLoader`가 EXIF GPS(`kCGImagePropertyGPSDictionary`) 좌표를 읽으면 `CLGeocoder`로 지역명을 자동으로 채웁니다.
+- `Resources/Info.plist`에 `NSLocationWhenInUseUsageDescription` 추가.
+
 ---
 
 ## 📁 프로젝트 구조
@@ -102,7 +110,7 @@
 ```
 projects/RetroLeicaCam/
 ├── project.yml                     # XcodeGen 프로젝트 정의 (앱 + 단위 테스트 타깃)
-├── Resources/Info.plist            # 카메라/사진/마이크 권한, 세로+가로 방향 지원
+├── Resources/Info.plist            # 카메라/사진/마이크/위치 권한, 세로+가로 방향 지원
 ├── Sources/
 │   ├── RetroLeicaCamApp.swift      # @main SwiftUI 앱
 │   ├── Models.swift                # 순수 Foundation 로직(필터·FilmLook·CameraBrandTheme·블렌딩·EXIF·인화/4컷/폴라로이드 레이아웃·FilmRollStore 등)
@@ -110,7 +118,8 @@ projects/RetroLeicaCam/
 │   ├── RetroOverlayRenderer.swift  # 라이카 워터마크 · CCD 날짜 스탬프 · 갤러리 인화 프레임 · 폴라로이드 즉석 프레임 · 4컷 포토부스 · 90s 캠코더 오버레이 렌더러
 │   ├── CameraManager.swift         # AVFoundation 세션·프리뷰·촬영·저장·AF/AE·회전 동기화·타이머·하드웨어 제어·캠코더 녹화·필름 롤 자동 기록
 │   ├── PhysicalApertureBridge.swift # iOS 27 물리 가변 조리개 Objective-C 런타임 셀렉터/KVC 브리지
-│   ├── PhotoMetadataLoader.swift   # ImageIO EXIF(초점거리·조리개·셔터·ISO·촬영일시) 리더
+│   ├── PhotoMetadataLoader.swift   # ImageIO EXIF(초점거리·조리개·셔터·ISO·촬영일시·GPS 좌표) 리더
+│   ├── LocationStampProvider.swift # CoreLocation 위치 조회 + CLGeocoder 짧은 지역명 캐시(장소 각인용)
 │   ├── VideoFilmProcessor.swift    # 녹화 영상 필름 색감·그레인·90s 오버레이 후처리(최대 해상도로 필터 합성)
 │   ├── ShutterSoundEngine.swift    # 메모리 합성 16-bit PCM WAV를 AVAudioPlayer(data:)로 재생하는 브랜드별 셔터음·다이얼 클릭 엔진
 │   ├── ContentView.swift           # DSLR 스타일 가로·세로 반응형 UI + 브랜드 적응형 테마(RetroPalette) + PHOTO/VIDEO 토글/뷰파인더 오버레이
@@ -120,7 +129,7 @@ projects/RetroLeicaCam/
 │   ├── FilmRollSheet.swift         # 필름 롤 · 밀착 인화지(Contact Sheet) · ★ 베스트 필터 · 후편집/4컷/삭제
 │   └── GalleryImportView.swift     # PhotosPicker 갤러리 가져오기 + 필터/프레임 적용·저장
 ├── Tests/
-│   └── RetroLeicaCamTests.swift    # 단위 테스트 52개 (기존 40 + FilmLook/캐논·니콘 특성, 강도 블렌딩, EXIF, 인화/폴라로이드/4컷 레이아웃, 캠코더 타임코드/레시피, 브랜드 테마, FilmRollStore, 셔터음 WAV/프로파일)
+│   └── RetroLeicaCamTests.swift    # 단위 테스트 54개 (시간·장소 각인 포맷/토글/프레임 포함)
 └── .github/workflows/build-ios.yml # GitHub Actions 미서명 .ipa 빌드 워크플로
 ```
 
@@ -136,7 +145,7 @@ xcodebuild test -project RetroLeicaCam.xcodeproj -scheme RetroLeicaCam \
 ```
 
 ### Linux Swift 6.1 순수 로직 하네스 (이 저장소 밖 로컬 하네스로 수행)
-이 개발 환경(Linux)에서는 `Models.swift`와 `Tests/RetroLeicaCamTests.swift`를 Swift 6.1 `-swift-version 5`로 컴파일해 **52개 테스트 전부 통과**를 확인했습니다. SwiftUI/AVFoundation/CoreImage 파일은 `swiftc -parse` 문법 검사를 통과했고, iOS 전용 파일(`PhysicalApertureBridge`, `RetroOverlayRenderer`, `RetroFilterEngine`, `PhotoMetadataLoader`, `VideoFilmProcessor`, `ShutterSoundEngine`, `CameraManager`)은 스텁 모듈 기반 타입 체크(`IOS_TYPECHECK_OK`)도 통과했습니다. SwiftUI 시트(`PostEditorSheet`, `PhotoBoothSheet`, `FilmRollSheet`, `ContentView`)는 `swiftc -parse`까지만 검증했습니다.
+이 개발 환경(Linux)에서는 `Models.swift`와 `Tests/RetroLeicaCamTests.swift`를 Swift 6.1 `-swift-version 5`로 컴파일해 **54개 테스트 전부 통과**를 확인했습니다. SwiftUI/AVFoundation/CoreImage 파일은 `swiftc -parse` 문법 검사를 통과했고, iOS 전용 파일(`PhysicalApertureBridge`, `RetroOverlayRenderer`, `RetroFilterEngine`, `PhotoMetadataLoader`, `LocationStampProvider`, `VideoFilmProcessor`, `ShutterSoundEngine`, `CameraManager`)은 스텁 모듈 기반 타입 체크(`IOS_TYPECHECK_OK`)도 통과했습니다. SwiftUI 시트(`PostEditorSheet`, `PhotoBoothSheet`, `FilmRollSheet`, `ContentView`)는 `swiftc -parse`까지만 검증했습니다.
 
 신규 테스트 핵심:
 - **FilmLook 카탈로그(17종)·브랜드 테마 매핑**과 모든 룩의 `apply(filmLook:)` 연동
@@ -149,6 +158,7 @@ xcodebuild test -project RetroLeicaCam.xcodeproj -scheme RetroLeicaCam \
 - **CameraBrandTheme 10종**(색상/플래그/실시간 설정 연동) 및 신규 바디 LCD 판독값
 - **FilmRollStore** 저장·썸네일·동영상·재오픈 복원·★ 베스트 필터·삭제·파일 정리
 - **기계식 셔터음**: 16-bit PCM WAV 헤더(RIFF/WAVE/fmt/data, 44.1kHz·모노·16bit)·길이·무음 아님/클리핑 없음·결정적 합성·브랜드별 프로파일(tchak/ka-chak/klunk/chik-whir/click/틱) 및 다이얼 클릭 길이
+- **시간·장소 각인**: `StampFormatter` 포맷(둘 다 ON/시간만/장소만/OFF·장소 미확보·장소명 정리)과 `RetroSettings` 토글·Codable 저장, 라이카/갤러리/폴라로이드/4컷 프레임 레이아웃의 `stampRect` 증가·경계 검증
 
 단위 테스트가 검증하는 핵심:
 - **필터 픽셀 변환**: STD(중립 회색 균형), VIV(채도/선명도 상승), CHR(깊은 암부·낮은 채도·필름 톤), MONO(모든 채널 일치·고대비), CCD 2004(시안/그린 섀도·따뜻한 하이라이트), SOFT GLOW(강한 블룸·할레이션·하이라이트 리프트), COOL(쿨톤/블루 시프트)

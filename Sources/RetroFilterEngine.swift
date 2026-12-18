@@ -360,15 +360,16 @@ final class RetroFilterEngine {
         // 9) 출력 오버레이 (촬영본/갤러리 가져오기만)
         if applyOverlays {
             let calendar = DateStampFormatter.defaultCalendar()
+            let stampLine = settings.stampLine(for: timestamp, calendar: calendar)
             switch settings.bodyMode {
             case .leica where settings.leicaWatermarkEnabled:
                 let metadata = settings.leicaMetadata(for: timestamp, calendar: calendar)
                 result = LeicaFrameRenderer.compose(photo: result, metadata: metadata)
             case .ccd where settings.ccdDateStampEnabled:
                 let stampText = settings.ccdDateStampText(for: timestamp, calendar: calendar)
-                result = DateStampRenderer.compose(photo: result, text: stampText)
+                result = DateStampRenderer.compose(photo: result, text: stampText, extraLine: stampLine)
             case .polaroid where settings.polaroidFrameEnabled:
-                let metadata = PolaroidFrameMetadata.make(caption: "", date: timestamp, calendar: calendar)
+                let metadata = PolaroidFrameMetadata.make(caption: "", date: timestamp, calendar: calendar, stampLine: stampLine)
                 result = PolaroidFrameRenderer.compose(photo: result, metadata: metadata)
             default:
                 break

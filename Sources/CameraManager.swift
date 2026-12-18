@@ -79,6 +79,9 @@ final class CameraManager: NSObject, ObservableObject {
     private let orientationLock = NSLock()
     private var orientationStorage: InterfaceOrientation = .portrait
 
+    private let focusPointLock = NSLock()
+    private var focusPointStorage: CGPoint?
+
     deinit {
         if let observer = orientationObserver {
             NotificationCenter.default.removeObserver(observer)
@@ -97,6 +100,19 @@ final class CameraManager: NSObject, ObservableObject {
         orientationLock.lock()
         defer { orientationLock.unlock() }
         return orientationStorage
+    }
+
+    /// 탭한 초점 포인트(뷰 정규화 좌표)의 스레드 안전 스냅샷 — nil이면 중앙(0.5, 0.5).
+    var currentFocusPointSnapshot: CGPoint? {
+        focusPointLock.lock()
+        defer { focusPointLock.unlock() }
+        return focusPointStorage
+    }
+
+    private func storeFocusPoint(_ point: CGPoint?) {
+        focusPointLock.lock()
+        focusPointStorage = point
+        focusPointLock.unlock()
     }
 
     private func settingsDidChange(from oldValue: RetroSettings) {
@@ -265,6 +281,14 @@ final class CameraManager: NSObject, ObservableObject {
         if !session.outputs.contains(photoOutput), session.canAddOutput(photoOutput) {
             session.addOutput(photoOutput)
         }
+        // 아웃포커싱 보케용 깊이 데이터: 지원되는 기기·렌즈일 때만 안전하게 활성화한다.
+        if session.outputs.contains(photoOutput) {
+            if photoOutput.isDepthDataDeliverySupported {
+                photoOutput.isDepthDataDeliveryEnabled = true
+            } else {
+                photoOutput.isDepthDataDeliveryEnabled = false
+            }
+        }
         if !session.outputs.contains(videoOutput), session.canAddOutput(videoOutput) {
             videoOutput.alwaysDiscardsLateVideoFrames = true
             videoOutput.videoSettings = [
@@ -322,6 +346,14 @@ final class CameraManager: NSObject, ObservableObject {
             DispatchQueue.main.async {
                 self.cameraUnavailable = true
                 self.settings.cameraPosition = fallbackPosition
+            }
+        }
+        // 입력(전·후면 카메라)이 바뀌면 깊이 데이터 지원 여부도 다시 확인해 안전하게 맞춘다.
+        if session.outputs.contains(photoOutput) {
+            if photoOutput.isDepthDataDeliverySupported {
+                photoOutput.isDepthDataDeliveryEnabled = true
+            } else {
+                photoOutput.isDepthDataDeliveryEnabled = false
             }
         }
         session.commitConfiguration()
@@ -409,6 +441,10 @@ final class CameraManager: NSObject, ObservableObject {
                self.photoOutput.supportedFlashModes.contains(flashMode.rawValue as NSNumber) {
                 photoSettings.flashMode = flashMode
             }
+            // 깊이 데이터 전달이 활성화된 경우에만 사진 설정에도 요청한다(미지원 시 false 유지).
+            if self.photoOutput.isDepthDataDeliveryEnabled {
+                photoSettings.isDepthDataDeliveryEnabled = true
+            }
             self.photoOutput.capturePhoto(with: photoSettings, delegate: self)
         }
     }
@@ -417,6 +453,7 @@ final class CameraManager: NSObject, ObservableObject {
     func tapToFocus(atNormalized point: CGPoint) {
         let normalized = NormalizedPoint(x: Double(point.x), y: Double(point.y)).clamped
         focusPoint = CGPoint(x: normalized.x, y: normalized.y)
+        storeFocusPoint(CGPoint(x: normalized.x, y: normalized.y))
 
         let snapshot = currentSettingsSnapshot
         let orientation = currentInterfaceOrientation
@@ -464,6 +501,7 @@ final class CameraManager: NSObject, ObservableObject {
             guard let self, let current = self.focusPoint else { return }
             if abs(Double(current.x) - target.x) < 0.001 && abs(Double(current.y) - target.y) < 0.001 {
                 self.focusPoint = nil
+                self.storeFocusPoint(nil)
             }
         }
     }
@@ -548,11 +586,20 @@ extension CameraManager: AVCapturePhotoCaptureDelegate {
         let timestamp = pendingPhotoTimestamp ?? Date()
         pendingPhotoSettings = nil
         pendingPhotoTimestamp = nil
+        // 깊이 데이터가 함께 전달됐으면 깊이 마스크 보케에 사용하고, 없으면 초점 포인트 방사형 폴백을 쓴다.
+        let depthData: AVDepthData? = photoOutput.isDepthDataDeliveryEnabled ? photo.depthData : nil
+        let focusPoint = currentFocusPointSnapshot
 
         DispatchQueue.main.async { self.isProcessing = true }
         photoQueue.async { [weak self] in
             guard let self else { return }
-            let processed = self.engine.renderStill(image: raw, settings: snapshot, timestamp: timestamp)
+            let processed = self.engine.renderStill(
+                image: raw,
+                settings: snapshot,
+                timestamp: timestamp,
+                depthData: depthData,
+                focusPoint: focusPoint
+            )
             DispatchQueue.main.async {
                 self.isProcessing = false
                 if let processed = processed {
@@ -583,7 +630,13 @@ extension CameraManager: AVCaptureVideoDataOutputSampleBufferDelegate {
         lastPreviewTimestamp = now
 
         let snapshot = currentSettingsSnapshot
-        let image = engine.renderPreview(pixelBuffer: pixelBuffer, settings: snapshot, timestamp: Date())
+        let focusPoint = currentFocusPointSnapshot
+        let image = engine.renderPreview(
+            pixelBuffer: pixelBuffer,
+            settings: snapshot,
+            timestamp: Date(),
+            focusPoint: focusPoint
+        )
         DispatchQueue.main.async { [weak self] in
             if let image = image {
                 self?.previewImage = image

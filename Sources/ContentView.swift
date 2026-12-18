@@ -65,6 +65,9 @@ struct ContentView: View {
     @StateObject private var camera = CameraManager()
     @StateObject private var level = HorizonLevelMonitor()
     @State private var showGallery = false
+    @State private var isGuideEnabled = false
+    @State private var guideScene: ProGuideScene = .portrait
+    @State private var showCheatSheet = false
 
     var body: some View {
         GeometryReader { geo in
@@ -108,6 +111,9 @@ struct ContentView: View {
         .sheet(isPresented: $showGallery) {
             GalleryImportView(camera: camera)
         }
+        .sheet(isPresented: $showCheatSheet) {
+            ProGuideCheatSheetView()
+        }
         .alert("카메라 권한 필요", isPresented: $camera.permissionDenied) {
             Button("설정으로 이동") {
                 if let url = URL(string: UIApplication.openSettingsURLString) {
@@ -126,13 +132,19 @@ struct ContentView: View {
     // 세로: 상단 LCD 바 → 광학 뷰파인더 → 하단 물리 다이얼 컨트롤 데크
     private func portraitLayout(size: CGSize) -> some View {
         let lcdHeight: CGFloat = 56
-        let deckHeight: CGFloat = 286
+        let deckHeight: CGFloat = 306
         let viewfinderHeight = max(170, size.height - lcdHeight - deckHeight - 24)
         return VStack(spacing: 6) {
-            DslrTopLCDBarView(camera: camera)
+            DslrTopLCDBarView(camera: camera, isGuideEnabled: $isGuideEnabled, showCheatSheet: $showCheatSheet)
                 .frame(height: lcdHeight)
-            ViewfinderContainer(camera: camera, level: level, isLandscape: false)
-                .frame(height: viewfinderHeight)
+            ViewfinderContainer(
+                camera: camera,
+                level: level,
+                isLandscape: false,
+                isGuideEnabled: isGuideEnabled,
+                guideScene: $guideScene
+            )
+            .frame(height: viewfinderHeight)
             ControlDeckView(camera: camera, showGallery: $showGallery, isLandscape: false)
                 .frame(height: deckHeight)
         }
@@ -149,10 +161,16 @@ struct ContentView: View {
         let viewfinderHeight = max(140, size.height - lcdHeight - 14)
         return HStack(spacing: 8) {
             VStack(spacing: 6) {
-                DslrTopLCDBarView(camera: camera)
+                DslrTopLCDBarView(camera: camera, isGuideEnabled: $isGuideEnabled, showCheatSheet: $showCheatSheet)
                     .frame(height: lcdHeight)
-                ViewfinderContainer(camera: camera, level: level, isLandscape: true)
-                    .frame(height: viewfinderHeight)
+                ViewfinderContainer(
+                    camera: camera,
+                    level: level,
+                    isLandscape: true,
+                    isGuideEnabled: isGuideEnabled,
+                    guideScene: $guideScene
+                )
+                .frame(height: viewfinderHeight)
             }
             .frame(width: leftWidth)
             ControlDeckView(camera: camera, showGallery: $showGallery, isLandscape: true)
@@ -167,6 +185,8 @@ struct ContentView: View {
 
 struct DslrTopLCDBarView: View {
     @ObservedObject var camera: CameraManager
+    @Binding var isGuideEnabled: Bool
+    @Binding var showCheatSheet: Bool
 
     var body: some View {
         let settings = camera.settings
@@ -249,6 +269,46 @@ struct DslrTopLCDBarView: View {
                         .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
                         .foregroundColor(settings.ccdDateStampEnabled ? RetroTheme.lcdAmber : RetroTheme.lcdDim)
                 }
+
+                // 초보자 프로 가이드(GUIDE) + 치트시트(?) 버튼
+                HStack(spacing: 4) {
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.18)) { isGuideEnabled.toggle() }
+                    } label: {
+                        Text("GUIDE")
+                            .font(.system(size: 8.5, weight: .black, design: .monospaced))
+                            .tracking(0.3)
+                            .foregroundColor(isGuideEnabled ? RetroTheme.bodyBlack : RetroTheme.lcdBright)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 3)
+                            .background(
+                                RoundedRectangle(cornerRadius: 3)
+                                    .fill(isGuideEnabled ? RetroTheme.amber : Color(hex: 0x2A2B2E))
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 3)
+                                    .stroke(RetroTheme.amber.opacity(isGuideEnabled ? 0.0 : 0.6), lineWidth: 0.8)
+                            )
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("초보자 촬영 가이드")
+
+                    Button {
+                        showCheatSheet = true
+                    } label: {
+                        Text("?")
+                            .font(.system(size: 10, weight: .black, design: .monospaced))
+                            .foregroundColor(RetroTheme.lcdBright)
+                            .frame(width: 18, height: 18)
+                            .background(RoundedRectangle(cornerRadius: 3).fill(Color(hex: 0x2A2B2E)))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 3)
+                                    .stroke(RetroTheme.amber.opacity(0.6), lineWidth: 0.8)
+                            )
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("초보자 치트시트")
+                }
             }
         }
         .padding(.horizontal, 11)
@@ -295,6 +355,8 @@ struct ViewfinderContainer: View {
     @ObservedObject var camera: CameraManager
     @ObservedObject var level: HorizonLevelMonitor
     let isLandscape: Bool
+    let isGuideEnabled: Bool
+    @Binding var guideScene: ProGuideScene
 
     var body: some View {
         let settings = camera.settings
@@ -322,6 +384,9 @@ struct ViewfinderContainer: View {
                             if settings.leicaGridEnabled {
                                 RuleOfThirdsOverlay()
                             }
+                            if isGuideEnabled {
+                                ProGuideCompositionOverlay(scene: guideScene)
+                            }
                             if settings.bodyMode == .leica && settings.leicaFrameLinesEnabled {
                                 FrameLineOverlayView(focalLength: settings.focalLength)
                             }
@@ -340,14 +405,24 @@ struct ViewfinderContainer: View {
                             if let point = camera.focusPoint {
                                 TapFocusBoxView(point: point, size: size)
                             }
-                            VStack {
-                                HStack {
-                                    modeChip(settings: settings)
+                            if !isGuideEnabled {
+                                VStack {
+                                    HStack {
+                                        modeChip(settings: settings)
+                                        Spacer()
+                                    }
                                     Spacer()
                                 }
-                                Spacer()
+                                .padding(9)
                             }
-                            .padding(9)
+                            if isGuideEnabled {
+                                VStack(spacing: 4) {
+                                    ProGuideSceneChipsView(selected: $guideScene)
+                                    ProGuideCoachBanner(camera: camera, scene: guideScene, isLandscape: isLandscape)
+                                    Spacer(minLength: 0)
+                                }
+                                .padding(6)
+                            }
                             if settings.bodyMode == .leica && settings.leicaWatermarkEnabled {
                                 LeicaFooterPreviewView(settings: settings, size: size)
                             }
@@ -795,6 +870,9 @@ struct ControlDeckView: View {
                         set: { camera.settings.exposureEV = ExposureDial.snapped($0) }
                     )
                 )
+
+                // 2.5) 아웃포커싱 F값 선택 (OFF / F1.4 / F2.0 / F2.8 / F4.0 / F8.0)
+                ApertureSelectorView(aperture: $camera.settings.apertureBlur)
 
                 // 3) 모드/필름 프리셋 휠
                 PresetWheelView(settings: $camera.settings)
@@ -1276,6 +1354,14 @@ struct QuickMenuGridView: View {
                     camera.settings.timer = camera.settings.timer.next
                 }
                 QuickTile(
+                    title: "F값",
+                    value: settings.apertureBlur.shortTitle,
+                    systemName: "camera.aperture",
+                    isActive: settings.apertureBlur != .off
+                ) {
+                    camera.settings.apertureBlur = camera.settings.apertureBlur.next
+                }
+                QuickTile(
                     title: settings.bodyMode == .leica ? "워터마크" : "날짜스탬프",
                     value: settings.overlayStampEnabled ? "ON" : "OFF",
                     systemName: "captions.bubble",
@@ -1389,6 +1475,359 @@ struct QuickTile: View {
             .opacity(isDimmed ? 0.55 : 1.0)
         }
         .buttonStyle(.plain)
+    }
+}
+
+// MARK: - Aperture (Simulated Out-of-Focus F Value) Selector
+
+/// OFF / F1.4 / F2.0 / F2.8 / F4.0 / F8.0 — 원터치 아웃포커싱 F값 선택 바
+struct ApertureSelectorView: View {
+    @Binding var aperture: ApertureBlur
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(systemName: "camera.aperture")
+                .font(.system(size: 9, weight: .bold))
+                .foregroundColor(aperture == .off ? RetroTheme.textDim : RetroTheme.amber)
+            ForEach(ApertureBlur.allCases) { item in
+                Button {
+                    aperture = item
+                } label: {
+                    Text(item.shortTitle)
+                        .font(.system(size: 8.5, weight: .heavy, design: .monospaced))
+                        .foregroundColor(aperture == item ? RetroTheme.bodyBlack : RetroTheme.lcdBright)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 4)
+                        .background(
+                            RoundedRectangle(cornerRadius: 4)
+                                .fill(aperture == item ? RetroTheme.amber : Color(hex: 0x1B1C1F))
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 4)
+                                .stroke(RetroTheme.amber.opacity(aperture == item ? 0.0 : 0.4), lineWidth: 0.8)
+                        )
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("아웃포커싱 \(item.displayTitle)")
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background(
+            RoundedRectangle(cornerRadius: 6)
+                .fill(Color(hex: 0x0E0F11))
+                .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color(hex: 0x2E3034), lineWidth: 1))
+        )
+    }
+}
+
+// MARK: - Beginner Pro Guide Overlay UI (GUIDE)
+
+struct ProGuideSceneChipsView: View {
+    @Binding var selected: ProGuideScene
+
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(ProGuideScene.allCases) { scene in
+                Button {
+                    withAnimation(.easeInOut(duration: 0.15)) { selected = scene }
+                } label: {
+                    HStack(spacing: 3) {
+                        Image(systemName: scene.symbolName)
+                            .font(.system(size: 8, weight: .bold))
+                        Text(scene.chipTitle)
+                            .font(.system(size: 9, weight: .heavy, design: .monospaced))
+                            .lineLimit(1)
+                    }
+                    .foregroundColor(selected == scene ? RetroTheme.bodyBlack : RetroTheme.lcdBright)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 4)
+                    .frame(maxWidth: .infinity)
+                    .background(
+                        RoundedRectangle(cornerRadius: 4)
+                            .fill(selected == scene ? RetroTheme.amber : Color.black.opacity(0.58))
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 4)
+                            .stroke(RetroTheme.amber.opacity(selected == scene ? 0.0 : 0.45), lineWidth: 0.8)
+                    )
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(scene.displayTitle) 장면")
+            }
+        }
+    }
+}
+
+struct ProGuideCoachBanner: View {
+    @ObservedObject var camera: CameraManager
+    let scene: ProGuideScene
+    var isLandscape: Bool = false
+
+    private var isApplied: Bool {
+        camera.settings.matchesProGuideScene(scene)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 4) {
+                Image(systemName: "sparkles")
+                    .font(.system(size: 8, weight: .bold))
+                    .foregroundColor(RetroTheme.amber)
+                Text(scene.coachLine)
+                    .font(.system(size: 9, weight: .heavy, design: .monospaced))
+                    .foregroundColor(RetroTheme.lcdBright)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.65)
+            }
+            Text(scene.tipText)
+                .font(.system(size: 9.5, weight: .semibold))
+                .foregroundColor(RetroTheme.lcdBright.opacity(0.92))
+                .lineLimit(isLandscape ? 1 : 2)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 6) {
+                Text(scene.apertureExplanation)
+                    .font(.system(size: 8.5, weight: .medium))
+                    .foregroundColor(RetroTheme.textDim)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                Spacer(minLength: 2)
+                Button {
+                    withAnimation(.easeInOut(duration: 0.18)) {
+                        camera.settings.applyProGuideScene(scene)
+                    }
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                } label: {
+                    HStack(spacing: 3) {
+                        if isApplied {
+                            Image(systemName: "checkmark")
+                                .font(.system(size: 8, weight: .black))
+                        }
+                        Text(isApplied ? "적용됨" : "추천 세팅 적용")
+                            .font(.system(size: 9, weight: .heavy, design: .monospaced))
+                            .lineLimit(1)
+                    }
+                    .foregroundColor(isApplied ? RetroTheme.paperWhite : RetroTheme.bodyBlack)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 5)
+                    .background(
+                        RoundedRectangle(cornerRadius: 4)
+                            .fill(isApplied ? Color(hex: 0x2E5B34) : RetroTheme.amber)
+                    )
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(scene.displayTitle) 추천 세팅 적용")
+            }
+        }
+        .padding(7)
+        .background(RoundedRectangle(cornerRadius: 6).fill(Color.black.opacity(0.62)))
+        .overlay(RoundedRectangle(cornerRadius: 6).stroke(RetroTheme.amber.opacity(0.65), lineWidth: 1))
+    }
+}
+
+/// 장면별 구도 가이드 선 (Canvas)
+struct ProGuideCompositionOverlay: View {
+    let scene: ProGuideScene
+
+    var body: some View {
+        Canvas { context, size in
+            let w = size.width
+            let h = size.height
+            let accent = Color(hex: 0xFF8A1E)
+            let soft = Color.white.opacity(0.72)
+            let faint = Color.white.opacity(0.28)
+            let thick = StrokeStyle(lineWidth: 1.5, dash: [7, 4])
+            let thin = StrokeStyle(lineWidth: 1.0, dash: [4, 4])
+
+            switch scene.overlayKind {
+            case .portraitEyeline:
+                // 상단 1/3 아이라인
+                var eyeline = Path()
+                eyeline.move(to: CGPoint(x: 0, y: h / 3))
+                eyeline.addLine(to: CGPoint(x: w, y: h / 3))
+                context.stroke(eyeline, with: .color(accent), style: thick)
+                // 얼굴 타원
+                let faceRect = CGRect(x: w * 0.30, y: h * 0.15, width: w * 0.40, height: h * 0.36)
+                context.stroke(Path(ellipseIn: faceRect), with: .color(soft), style: thin)
+                // 어깨선 가이드
+                var shoulder = Path()
+                shoulder.move(to: CGPoint(x: w * 0.16, y: h * 0.80))
+                shoulder.addQuadCurve(
+                    to: CGPoint(x: w * 0.84, y: h * 0.80),
+                    control: CGPoint(x: w * 0.50, y: h * 0.58)
+                )
+                context.stroke(shoulder, with: .color(faint), style: thin)
+                // 중앙 세로선
+                var center = Path()
+                center.move(to: CGPoint(x: w / 2, y: 0))
+                center.addLine(to: CGPoint(x: w / 2, y: h))
+                context.stroke(center, with: .color(faint), style: StrokeStyle(lineWidth: 0.8, dash: [3, 6]))
+
+            case .streetDiagonal:
+                // 2/3 스냅 프레임
+                let insetX = w * 0.12
+                let insetY = h * 0.12
+                var frame = Path()
+                frame.addRect(CGRect(x: insetX, y: insetY, width: w - insetX * 2, height: h - insetY * 2))
+                context.stroke(frame, with: .color(accent), style: thick)
+                // 대각선 가이드
+                var diag = Path()
+                diag.move(to: CGPoint(x: 0, y: h))
+                diag.addLine(to: CGPoint(x: w, y: 0))
+                diag.move(to: CGPoint(x: 0, y: 0))
+                diag.addLine(to: CGPoint(x: w, y: h))
+                context.stroke(diag, with: .color(faint), style: thin)
+                // 스냅 포인트 (오른쪽 위 1/3 교차점)
+                let point = CGPoint(x: w * 2 / 3, y: h / 3)
+                let dot = CGRect(x: point.x - 5, y: point.y - 5, width: 10, height: 10)
+                context.stroke(Path(ellipseIn: dot), with: .color(accent), style: StrokeStyle(lineWidth: 1.6))
+                var cross = Path()
+                cross.move(to: CGPoint(x: point.x - 11, y: point.y))
+                cross.addLine(to: CGPoint(x: point.x + 11, y: point.y))
+                cross.move(to: CGPoint(x: point.x, y: point.y - 11))
+                cross.addLine(to: CGPoint(x: point.x, y: point.y + 11))
+                context.stroke(cross, with: .color(accent), style: StrokeStyle(lineWidth: 1.2))
+
+            case .landscapeThirds:
+                // 삼분할 격자
+                var grid = Path()
+                for i in 1...2 {
+                    let x = w * CGFloat(i) / 3
+                    grid.move(to: CGPoint(x: x, y: 0))
+                    grid.addLine(to: CGPoint(x: x, y: h))
+                    let y = h * CGFloat(i) / 3
+                    grid.move(to: CGPoint(x: 0, y: y))
+                    grid.addLine(to: CGPoint(x: w, y: y))
+                }
+                context.stroke(grid, with: .color(soft), style: thin)
+                // 지평선 강조 (가로 1/3 선)
+                var horizon = Path()
+                horizon.move(to: CGPoint(x: 0, y: h / 3))
+                horizon.addLine(to: CGPoint(x: w, y: h / 3))
+                horizon.move(to: CGPoint(x: 0, y: h * 2 / 3))
+                horizon.addLine(to: CGPoint(x: w, y: h * 2 / 3))
+                context.stroke(horizon, with: .color(accent), style: thick)
+
+            case .foodCafeAngles:
+                // 탑뷰 중앙 십자선 + 접시 원
+                var cross = Path()
+                cross.move(to: CGPoint(x: w / 2, y: h * 0.18))
+                cross.addLine(to: CGPoint(x: w / 2, y: h * 0.82))
+                cross.move(to: CGPoint(x: w * 0.18, y: h / 2))
+                cross.addLine(to: CGPoint(x: w * 0.82, y: h / 2))
+                context.stroke(cross, with: .color(accent), style: thick)
+                let plate = CGRect(x: w * 0.28, y: h * 0.30, width: w * 0.44, height: h * 0.40)
+                context.stroke(Path(ellipseIn: plate), with: .color(soft), style: thin)
+                // 45° 사광 방향 대각선
+                var diag = Path()
+                diag.move(to: CGPoint(x: w * 0.10, y: h * 0.12))
+                diag.addLine(to: CGPoint(x: w * 0.46, y: h * 0.48))
+                diag.move(to: CGPoint(x: w * 0.90, y: h * 0.88))
+                diag.addLine(to: CGPoint(x: w * 0.54, y: h * 0.52))
+                context.stroke(diag, with: .color(faint), style: thin)
+
+            case .nightVerticals:
+                // 건물 수직선 가이드
+                var verticals = Path()
+                for i in 1...2 {
+                    let x = w * CGFloat(i) / 3
+                    verticals.move(to: CGPoint(x: x, y: 0))
+                    verticals.addLine(to: CGPoint(x: x, y: h))
+                }
+                context.stroke(verticals, with: .color(soft), style: thin)
+                // 하이라이트 확인 영역 (상단 구역)
+                var zone = Path()
+                zone.addRoundedRect(
+                    in: CGRect(x: w * 0.08, y: h * 0.06, width: w * 0.84, height: h * 0.22),
+                    cornerSize: CGSize(width: 4, height: 4)
+                )
+                context.stroke(zone, with: .color(accent), style: thick)
+                // 수평 기준선
+                var horizon = Path()
+                horizon.move(to: CGPoint(x: 0, y: h * 0.62))
+                horizon.addLine(to: CGPoint(x: w, y: h * 0.62))
+                context.stroke(horizon, with: .color(faint), style: thin)
+            }
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+// MARK: - Beginner Cheat Sheet (? 1-page sheet)
+
+struct ProGuideCheatSheetView: View {
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        ZStack {
+            RetroTheme.bodyBlack.ignoresSafeArea()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack(spacing: 8) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("PRO CHEAT SHEET")
+                                .font(.system(size: 14, weight: .black, design: .monospaced))
+                                .foregroundColor(RetroTheme.lcdBright)
+                            Text("초보자용 1페이지 촬영 가이드")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundColor(RetroTheme.amber)
+                        }
+                        Spacer()
+                        Button("닫기") { dismiss() }
+                            .font(.system(size: 12, weight: .bold, design: .monospaced))
+                            .foregroundColor(RetroTheme.amber)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(RoundedRectangle(cornerRadius: 5).fill(Color(hex: 0x1B1C1F)))
+                    }
+
+                    Text(ProGuideCheatSheet.introNote)
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundColor(RetroTheme.lcdBright.opacity(0.9))
+                        .padding(10)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(RoundedRectangle(cornerRadius: 6).fill(Color(hex: 0x16181A)))
+                        .overlay(RoundedRectangle(cornerRadius: 6).stroke(RetroTheme.amber.opacity(0.45), lineWidth: 1))
+
+                    ForEach(ProCheatSheetCategory.allCases) { category in
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack(spacing: 5) {
+                                Image(systemName: category.symbolName)
+                                    .font(.system(size: 11, weight: .bold))
+                                Text(category.title)
+                                    .font(.system(size: 11, weight: .heavy, design: .monospaced))
+                            }
+                            .foregroundColor(RetroTheme.amber)
+
+                            ForEach(ProGuideCheatSheet.items(for: category)) { item in
+                                HStack(alignment: .top, spacing: 8) {
+                                    Text(item.value)
+                                        .font(.system(size: 11, weight: .black, design: .monospaced))
+                                        .foregroundColor(RetroTheme.lcdBright)
+                                        .frame(width: 62, alignment: .leading)
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text(item.title)
+                                            .font(.system(size: 11, weight: .bold))
+                                            .foregroundColor(RetroTheme.paperWhite)
+                                        Text(item.explanation)
+                                            .font(.system(size: 10.5, weight: .medium))
+                                            .foregroundColor(RetroTheme.textDim)
+                                            .fixedSize(horizontal: false, vertical: true)
+                                    }
+                                }
+                                .padding(8)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(RoundedRectangle(cornerRadius: 6).fill(Color(hex: 0x131416)))
+                            }
+                        }
+                    }
+                }
+                .padding(16)
+            }
+        }
+        .preferredColorScheme(.dark)
     }
 }
 

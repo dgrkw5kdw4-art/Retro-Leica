@@ -8,6 +8,7 @@ struct GalleryImportView: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var selectedItem: PhotosPickerItem?
+    @State private var sourceImage: UIImage?
     @State private var processedImage: UIImage?
     @State private var isLoading = false
     @State private var isSaving = false
@@ -50,6 +51,15 @@ struct GalleryImportView: View {
                         .padding(.vertical, 7)
                         .background(RoundedRectangle(cornerRadius: 5).fill(Color(hex: 0x11130E)))
                         .overlay(RoundedRectangle(cornerRadius: 5).stroke(Color(hex: 0x3B3F33), lineWidth: 1))
+
+                        // 아웃포커싱 F값 컨트롤 (갤러리 사진에도 방사형 보케 폴백 적용)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("아웃포커싱 F값 (배경 흐림)")
+                                .font(.system(size: 9, weight: .bold, design: .monospaced))
+                                .tracking(0.5)
+                                .foregroundColor(RetroTheme.textDim)
+                            ApertureSelectorView(aperture: $camera.settings.apertureBlur)
+                        }
 
                         if isLoading {
                             VStack(spacing: 8) {
@@ -122,6 +132,25 @@ struct GalleryImportView: View {
             guard let newItem = newItem else { return }
             load(item: newItem)
         }
+        .onChange(of: camera.settings.apertureBlur) { _ in
+            guard let sourceImage = sourceImage else { return }
+            reprocess(sourceImage)
+        }
+    }
+
+    private func reprocess(_ image: UIImage) {
+        isLoading = true
+        errorMessage = nil
+        processedImage = nil
+        didSave = false
+        camera.processImportedImage(image) { rendered in
+            self.isLoading = false
+            if let rendered = rendered {
+                self.processedImage = rendered
+            } else {
+                self.errorMessage = "필터 적용에 실패했습니다."
+            }
+        }
     }
 
     private func load(item: PhotosPickerItem) {
@@ -141,6 +170,7 @@ struct GalleryImportView: View {
                     return
                 }
                 await MainActor.run {
+                    self.sourceImage = image
                     self.camera.processImportedImage(image) { rendered in
                         self.isLoading = false
                         if let rendered = rendered {

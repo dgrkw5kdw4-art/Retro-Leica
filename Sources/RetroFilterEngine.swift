@@ -2,6 +2,7 @@ import Foundation
 import UIKit
 import CoreImage
 import Metal
+import AVFoundation
 
 /// CoreImage + Metal 기반 실시간 프리뷰/고화질 스틸 렌더링 엔진.
 ///
@@ -40,11 +41,13 @@ final class RetroFilterEngine {
     // MARK: - Public API
 
     /// 카메라 실시간 프리뷰(픽셀 버퍼 → 필터 적용된 UIImage). 프레임/스탬프 오버레이는 뷰파인더에서 따로 그린다.
+    /// 아웃포커싱은 깊이 데이터 없이 `focusPoint`(기본 중앙) 중심의 방사형(radial) 보케 폴백으로 적용한다.
     func renderPreview(
         pixelBuffer: CVPixelBuffer,
         settings: RetroSettings,
         timestamp: Date = Date(),
-        maxDimension: CGFloat = 960
+        maxDimension: CGFloat = 960,
+        focusPoint: CGPoint? = nil
     ) -> UIImage? {
         let source = CIImage(cvPixelBuffer: pixelBuffer)
         return render(
@@ -52,16 +55,22 @@ final class RetroFilterEngine {
             settings: settings,
             maxDimension: maxDimension,
             applyOverlays: false,
-            timestamp: timestamp
+            timestamp: timestamp,
+            depthData: nil,
+            focusPoint: focusPoint
         )
     }
 
-    /// 고화질 스틸 렌더링(촬영본 또는 갤러리 사진). 비율 크롭 → 필터 → 워터마크 프레임/날짜 스탬프.
+    /// 고화질 스틸 렌더링(촬영본 또는 갤러리 사진). 비율 크롭 → 필터 → (아웃포커싱) → 워터마크 프레임/날짜 스탬프.
+    /// `depthData`가 있으면 깊이 마스크(`CIMaskedVariableBlur`)로 피사체 뒤 배경만 흐리고,
+    /// 없으면(지원되지 않는 렌즈·갤러리 사진) `focusPoint` 중심의 방사형 폴백을 사용한다.
     func renderStill(
         image: UIImage,
         settings: RetroSettings,
         timestamp: Date = Date(),
-        applyOverlays: Bool = true
+        applyOverlays: Bool = true,
+        depthData: AVDepthData? = nil,
+        focusPoint: CGPoint? = nil
     ) -> UIImage? {
         guard let source = CIImage(image: image, options: [CIImageOption.applyOrientationProperty: true]) else {
             return nil
@@ -71,7 +80,9 @@ final class RetroFilterEngine {
             settings: settings,
             maxDimension: nil,
             applyOverlays: applyOverlays,
-            timestamp: timestamp
+            timestamp: timestamp,
+            depthData: depthData,
+            focusPoint: focusPoint
         )
     }
 
@@ -82,7 +93,9 @@ final class RetroFilterEngine {
         settings: RetroSettings,
         maxDimension: CGFloat?,
         applyOverlays: Bool,
-        timestamp: Date
+        timestamp: Date,
+        depthData: AVDepthData?,
+        focusPoint: CGPoint?
     ) -> UIImage? {
         let params = settings.resolvedFilterParameters()
         var image = source
@@ -139,6 +152,18 @@ final class RetroFilterEngine {
         // 6) 따뜻한 할레이션 (하이라이트 주변 붉은 기운)
         if params.halationIntensity > 0.001 {
             image = applyHalation(to: image, extent: extent, intensity: Float(params.halationIntensity))
+        }
+
+        // 6.5) 선택한 F값 아웃포커싱 (깊이 마스크 → 방사형 폴백 순서)
+        if settings.apertureBlur.blurStrength > 0.001 {
+            image = applyOutOfFocus(
+                to: image,
+                extent: extent,
+                aperture: settings.apertureBlur,
+                depthData: depthData,
+                focusPoint: focusPoint,
+                radiusScale: maxDimension == nil ? 1.0 : 0.85
+            )
         }
 
         // 7) 비네팅
@@ -276,6 +301,102 @@ final class RetroFilterEngine {
             return image
         }
         return blended
+    }
+
+    // MARK: - Out-of-Focus (Simulated Aperture Bokeh)
+
+    /// 선택한 F값(`ApertureBlur`)에 맞춰 배경을 흐린다.
+    /// - 깊이 데이터가 있으면: 깊이 맵을 마스크로 쓴 `CIMaskedVariableBlur` (가까운 피사체는 선명, 먼 배경만 흐림).
+    /// - 깊이 데이터가 없으면: 탭한 초점 포인트(기본 중앙 0.5, 0.5) 중심의 `CIRadialGradient` 마스크로
+    ///   중앙은 선명하게 두고 주변부를 부드럽게 흐리는 광학 렌즈 보케 폴백.
+    func applyOutOfFocus(
+        to image: CIImage,
+        extent: CGRect,
+        aperture: ApertureBlur,
+        depthData: AVDepthData? = nil,
+        focusPoint: CGPoint? = nil,
+        radiusScale: CGFloat = 1.0
+    ) -> CIImage {
+        let strength = aperture.blurStrength
+        guard strength > 0.001, extent.width >= 2, extent.height >= 2 else { return image }
+
+        let minSide = min(extent.width, extent.height)
+        let radius = max(1.0, aperture.blurRadius(forMinSide: minSide) * max(0.1, radiusScale))
+
+        let mask: CIImage?
+        if let depthData = depthData, let depthMask = depthMask(from: depthData, targetExtent: extent) {
+            mask = depthMask
+        } else {
+            mask = radialFocusMask(extent: extent, focusPoint: focusPoint)
+        }
+        guard let maskImage = mask?.cropped(to: extent) else { return image }
+
+        guard let blurred = CIFilter(name: "CIMaskedVariableBlur", parameters: [
+            kCIInputImageKey: image.clampedToExtent(),
+            "inputMask": maskImage.clampedToExtent(),
+            kCIInputRadiusKey: radius
+        ])?.outputImage?.cropped(to: extent) else {
+            return image
+        }
+        return blurred
+    }
+
+    /// `AVDepthData` → 배경 영역이 흰색인 블러 마스크.
+    /// `CIImage(depthData:)`는 가까운 피사체일수록 밝은(흰색) 그레이스케일 맵을 만들므로,
+    /// 배경만 흐리기 위해 반전(`CIColorInvert`)한 뒤 대비를 올려 피사체 경계를 선명하게 만든다.
+    private func depthMask(from depthData: AVDepthData, targetExtent: CGRect) -> CIImage? {
+        guard let rawDepth = CIImage(depthData: depthData, options: nil) else { return nil }
+        var mask = rawDepth
+        let depthExtent = rawDepth.extent
+        guard depthExtent.width > 1, depthExtent.height > 1 else { return nil }
+        let scaleX = targetExtent.width / depthExtent.width
+        let scaleY = targetExtent.height / depthExtent.height
+        mask = mask.transformed(by: CGAffineTransform(scaleX: scaleX, y: scaleY))
+        let scaledExtent = mask.extent
+        mask = mask.transformed(by: CGAffineTransform(
+            translationX: targetExtent.minX - scaledExtent.minX,
+            y: targetExtent.minY - scaledExtent.minY
+        ))
+        if let inverted = CIFilter(name: "CIColorInvert", parameters: [kCIInputImageKey: mask])?.outputImage {
+            mask = inverted
+        }
+        if let adjusted = CIFilter(name: "CIColorControls", parameters: [
+            kCIInputImageKey: mask,
+            kCIInputSaturationKey: 0.0,
+            kCIInputContrastKey: 1.6,
+            kCIInputBrightnessKey: 0.05
+        ])?.outputImage {
+            mask = adjusted
+        }
+        return mask.cropped(to: targetExtent)
+    }
+
+    /// 초점 포인트 중심의 방사형 폴백 마스크 (중앙 검정 = 선명, 주변 흰색 = 흐림).
+    /// `focusPoint`는 뷰에서 탭한 정규화 좌표(0...1, 좌상단 원점)이며 기본값은 중앙(0.5, 0.5).
+    private func radialFocusMask(extent: CGRect, focusPoint: CGPoint?) -> CIImage? {
+        let point = focusPoint ?? CGPoint(x: 0.5, y: 0.5)
+        let nx = min(1.0, max(0.0, point.x))
+        let ny = min(1.0, max(0.0, point.y))
+        // 뷰 좌표(좌상단 원점) → Core Image 좌표(좌하단 원점)
+        let center = CIVector(
+            x: extent.minX + nx * extent.width,
+            y: extent.minY + (1.0 - ny) * extent.height,
+            z: 0,
+            w: 0
+        )
+        let minSide = min(extent.width, extent.height)
+        let innerRadius = minSide * 0.16
+        let outerRadius = minSide * 0.52
+        guard let gradient = CIFilter(name: "CIRadialGradient", parameters: [
+            kCIInputCenterKey: center,
+            "inputRadius0": innerRadius,
+            "inputRadius1": outerRadius,
+            "inputColor0": CIColor(red: 0, green: 0, blue: 0, alpha: 1),
+            "inputColor1": CIColor(red: 1, green: 1, blue: 1, alpha: 1)
+        ])?.outputImage else {
+            return nil
+        }
+        return gradient.cropped(to: extent)
     }
 
     private func applyGrain(to image: CIImage, extent: CGRect, strength: Float) -> CIImage {

@@ -478,6 +478,102 @@ public enum ExposureDial {
     }
 }
 
+// MARK: - Simulated Aperture Out-of-Focus (ApertureBlur)
+
+/// 실제 조리개(F값)를 흉내 내는 아웃포커싱(배경 흐림) 선택지.
+/// iPhone 카메라의 물리 조리개는 고정이므로, 선택한 F값에 비례해 배경을 흐리는
+/// 보케 강도를 CoreImage(`CIMaskedVariableBlur`)로 합성한다.
+/// F값이 작을수록(밝을수록) 블러 반경이 크고, F8.0은 0(전체 또렷)이다.
+public enum ApertureBlur: String, CaseIterable, Identifiable, Codable {
+    case off
+    case f14
+    case f20
+    case f28
+    case f40
+    case f80
+
+    public var id: String { rawValue }
+
+    /// 조리개 F값 (OFF = nil)
+    public var fNumber: Double? {
+        switch self {
+        case .off: return nil
+        case .f14: return 1.4
+        case .f20: return 2.0
+        case .f28: return 2.8
+        case .f40: return 4.0
+        case .f80: return 8.0
+        }
+    }
+
+    /// 상단 LCD 실시간 표기 (예: "F1.4")
+    public var lcdText: String {
+        switch self {
+        case .off: return "F--"
+        case .f14: return "F1.4"
+        case .f20: return "F2.0"
+        case .f28: return "F2.8"
+        case .f40: return "F4.0"
+        case .f80: return "F8.0"
+        }
+    }
+
+    /// 컨트롤 칩에 표시되는 짧은 이름
+    public var shortTitle: String {
+        self == .off ? "OFF" : lcdText
+    }
+
+    /// 가이드/치트시트용 표기 (예: "f/1.4")
+    public var apertureLabel: String {
+        guard let fNumber = fNumber else { return "OFF" }
+        return String(format: "f/%.1f", fNumber)
+    }
+
+    /// 선택지 설명
+    public var displayTitle: String {
+        switch self {
+        case .off: return "OFF (원본)"
+        case .f14: return "F1.4 (강한 아웃포커싱)"
+        case .f20: return "F2.0 (인물)"
+        case .f28: return "F2.8 (스냅)"
+        case .f40: return "F4.0 (선명)"
+        case .f80: return "F8.0 (전체 또렷)"
+        }
+    }
+
+    /// 0...1 블러 강도. F1.4 = 1.0(최대), F8.0/OFF = 0.
+    /// `(1/F - 1/8) / (1/1.4 - 1/8)` 로 F값이 커질수록 단조 감소한다.
+    public var blurStrength: Double {
+        guard let f = fNumber, f < 8.0, f > 0 else { return 0.0 }
+        let reference = 1.0 / 1.4 - 1.0 / 8.0
+        let raw = (1.0 / f - 1.0 / 8.0) / reference
+        return min(1.0, max(0.0, raw))
+    }
+
+    /// 짧은 변 대비 최대 블러 반경 비율 (F1.4에서 2.4%)
+    public static let maxBlurRadiusFraction: Double = 0.024
+
+    /// 짧은 변 대비 블러 반경 비율
+    public var blurRadiusFraction: Double {
+        blurStrength * Self.maxBlurRadiusFraction
+    }
+
+    /// 픽셀 단위 블러 반경 (F1.4 최대 → F8.0/OFF 0)
+    public func blurRadius(forMinSide minSide: CGFloat) -> CGFloat {
+        max(0, minSide) * CGFloat(blurRadiusFraction)
+    }
+
+    /// 컨트롤 칩/퀵메뉴에서 한 번에 다음 F값으로 순환
+    public var next: ApertureBlur {
+        let all = ApertureBlur.allCases
+        guard let index = all.firstIndex(of: self) else { return .off }
+        return all[(index + 1) % all.count]
+    }
+}
+
+/// 이름 그대로의 별칭: 시뮬레이션 조리개.
+public typealias SimulatedAperture = ApertureBlur
+
 // MARK: - Simulated DSLR Exposure Readout (top LCD)
 
 public struct DslrExposureReadout: Equatable {
@@ -516,6 +612,10 @@ public enum FakeExposureMeter {
     }
 
     public static func apertureText(for settings: RetroSettings) -> String {
+        // 아웃포커싱 F값을 선택했으면 상단 LCD에 그 F값을 실시간 표기한다.
+        if settings.apertureBlur != .off {
+            return settings.apertureBlur.lcdText
+        }
         switch settings.bodyMode {
         case .leica:
             return settings.focalLength.apertureLCDText
@@ -921,8 +1021,33 @@ public struct RetroSettings: Equatable, Codable {
     public var ccdDateStampYearStyle: DateStampYearStyle = .current
     public var ccdGrainStrength: Double = 0.55
     public var ccdVignetteStrength: Double = 0.45
+    /// 선택한 시뮬레이션 조리개(F값) — 배경 흐림(아웃포커싱) 강도
+    public var apertureBlur: ApertureBlur = .off
 
     public init() {}
+
+    /// 장면 가이드(ProGuideScene)의 추천 세팅을 한 번에 적용한다.
+    /// 바디 모드(비율 포함)·프리셋·초점거리·EV·아웃포커싱 F값이 함께 바뀐다.
+    public mutating func applyProGuideScene(_ scene: ProGuideScene) {
+        setBodyMode(scene.recommendedBodyMode)
+        leicaPreset = scene.recommendedLeicaPreset
+        ccdPreset = scene.recommendedCCDPreset
+        focalLength = scene.recommendedFocalLength
+        exposureEV = ExposureDial.snapped(scene.recommendedEV)
+        apertureBlur = scene.suggestedAperture
+    }
+
+    /// 현재 세팅이 장면 가이드의 추천 세팅과 일치하는지 여부 (버튼 "적용됨" 표시용)
+    public func matchesProGuideScene(_ scene: ProGuideScene) -> Bool {
+        guard bodyMode == scene.recommendedBodyMode,
+              focalLength == scene.recommendedFocalLength,
+              abs(exposureEV - ExposureDial.snapped(scene.recommendedEV)) < 0.001,
+              apertureBlur == scene.suggestedAperture else { return false }
+        switch scene.recommendedBodyMode {
+        case .leica: return leicaPreset == scene.recommendedLeicaPreset
+        case .ccd: return ccdPreset == scene.recommendedCCDPreset
+        }
+    }
 
     /// 바디 모드 전환 시 해당 모드의 기본 뷰파인더 비율(LEICA 3:2 / CCD 4:3)로 맞춘다.
     public mutating func setBodyMode(_ mode: BodyMode) {
@@ -985,6 +1110,259 @@ public struct RetroSettings: Equatable, Codable {
         case .ccd:
             return "CCD 2004 · \(ccdPreset.wheelTitle) · \(aspectRatio.rawValue) · \(ev)"
         }
+    }
+}
+
+// MARK: - Beginner Pro Guide (Scene Presets & Cheat Sheet)
+
+/// 초보자용 프로 촬영 가이드 — 뷰파인더 구도 오버레이 종류
+public enum ProGuideOverlayKind: String, Codable {
+    case portraitEyeline
+    case streetDiagonal
+    case landscapeThirds
+    case foodCafeAngles
+    case nightVerticals
+}
+
+/// 초보자용 프로 촬영 가이드 — 5가지 장면 프리셋
+public enum ProGuideScene: String, CaseIterable, Identifiable, Codable {
+    case portrait
+    case street
+    case landscape
+    case foodCafe
+    case night
+
+    public var id: String { rawValue }
+
+    /// 장면 선택 칩 표기 (인물 · 거리 · 풍경 · 카페 · 야경)
+    public var chipTitle: String {
+        switch self {
+        case .portrait: return "인물"
+        case .street: return "거리"
+        case .landscape: return "풍경"
+        case .foodCafe: return "카페"
+        case .night: return "야경"
+        }
+    }
+
+    public var displayTitle: String {
+        switch self {
+        case .portrait: return "인물"
+        case .street: return "거리·스냅"
+        case .landscape: return "풍경·여행"
+        case .foodCafe: return "음식·카페"
+        case .night: return "야경·실내"
+        }
+    }
+
+    public var symbolName: String {
+        switch self {
+        case .portrait: return "person.crop.circle"
+        case .street: return "figure.walk"
+        case .landscape: return "mountain.2"
+        case .foodCafe: return "cup.and.saucer"
+        case .night: return "moon.stars"
+        }
+    }
+
+    /// 추천 바디 모드
+    public var recommendedBodyMode: BodyMode {
+        switch self {
+        case .portrait, .street, .landscape: return .leica
+        case .foodCafe, .night: return .ccd
+        }
+    }
+
+    /// 추천 LEICA 프리셋 (바디 모드가 LEICA일 때 적용)
+    public var recommendedLeicaPreset: LeicaPreset {
+        switch self {
+        case .portrait: return .std
+        case .street: return .chr
+        case .landscape: return .viv
+        case .foodCafe, .night: return .std
+        }
+    }
+
+    /// 추천 CCD 프리셋 (바디 모드가 CCD일 때 적용)
+    public var recommendedCCDPreset: CCDPreset {
+        switch self {
+        case .foodCafe: return .softGlow
+        case .night: return .ccd2004
+        case .portrait, .street, .landscape: return .ccd2004
+        }
+    }
+
+    /// 추천 프리셋 이름 (예: "STD", "CHR", "SOFT GLOW")
+    public var recommendedPresetTitle: String {
+        switch recommendedBodyMode {
+        case .leica: return recommendedLeicaPreset.rawValue
+        case .ccd: return recommendedCCDPreset.displayTitle
+        }
+    }
+
+    /// 추천 초점거리 (28 / 35 / 50mm)
+    public var recommendedFocalLength: LeicaFocalLength {
+        switch self {
+        case .portrait: return .mm50
+        case .street: return .mm35
+        case .landscape: return .mm28
+        case .foodCafe: return .mm35
+        case .night: return .mm28
+        }
+    }
+
+    /// 추천 노출 보정 EV (1/3 스톱 값)
+    public var recommendedEV: Double {
+        switch self {
+        case .portrait, .street, .landscape: return 0.0
+        case .foodCafe: return 0.33
+        case .night: return -0.67
+        }
+    }
+
+    /// 추천 아웃포커싱 F값 — 인물 F1.4 · 음식/카페 F2.0 · 거리 F4.0 · 풍경 F8.0 · 야경 F1.4
+    public var suggestedAperture: ApertureBlur {
+        switch self {
+        case .portrait, .night: return .f14
+        case .foodCafe: return .f20
+        case .street: return .f40
+        case .landscape: return .f80
+        }
+    }
+
+    /// 추천 조리개 표기 (예: "f/1.4")
+    public var suggestedApertureLabel: String {
+        suggestedAperture.apertureLabel
+    }
+
+    /// 추천 조리개 LCD 표기 (예: "F1.4")
+    public var suggestedApertureLCDText: String {
+        suggestedAperture.lcdText
+    }
+
+    /// 구도 규칙 한 줄 제목
+    public var compositionRuleTitle: String {
+        switch self {
+        case .portrait: return "상단 1/3 아이라인"
+        case .street: return "35mm 2/3 스냅 포인트"
+        case .landscape: return "삼분할 지평선"
+        case .foodCafe: return "45° 사광 / 탑뷰"
+        case .night: return "하이라이트 억제 -0.7 EV"
+        }
+    }
+
+    /// 1~2줄 쉬운 설명
+    public var tipText: String {
+        switch self {
+        case .portrait:
+            return "얼굴을 화면 위 1/3 선에 두고, 50mm로 인물에게 한 걸음 다가가 보세요."
+        case .street:
+            return "35mm 화각으로 2~3걸음 거리의 사람·간판을 담아 보세요. 프레임 안 2/3만 써도 좋아요."
+        case .landscape:
+            return "하늘이나 땅을 가로 1/3 선에 맞추고, 수평계가 초록불일 때 셔터를 누르세요."
+        case .foodCafe:
+            return "창가에서 45°로 빛을 받게 두고, 접시를 위에서(탑뷰) 또는 45°로 담아 보세요."
+        case .night:
+            return "네온·가로등이 하얗게 날아가지 않게 노출을 낮추고, 건물 수직선에 맞춰 담아 보세요."
+        }
+    }
+
+    /// 왜 이 F값을 추천하는지 1줄 설명
+    public var apertureExplanation: String {
+        switch self {
+        case .portrait:
+            return "f/1.4는 배경을 부드럽게 날려 인물을 돋보이게 합니다."
+        case .street:
+            return "f/4.0은 주인공은 선명하게, 배경은 살짝만 흐리게 해 거리 스냅에 잘 맞습니다."
+        case .landscape:
+            return "f/8.0은 먼 풍경까지 전체를 또렷하게 담는 기본값입니다."
+        case .foodCafe:
+            return "f/2.0은 음식 주변만 은은하게 흐려 접시를 돋보이게 합니다."
+        case .night:
+            return "f/1.4는 어두운 밤에 빛을 최대한 모으고 배경 불빛을 부드럽게 날립니다."
+        }
+    }
+
+    /// 뷰파인더 구도 가이드 선 종류
+    public var overlayKind: ProGuideOverlayKind {
+        switch self {
+        case .portrait: return .portraitEyeline
+        case .street: return .streetDiagonal
+        case .landscape: return .landscapeThirds
+        case .foodCafe: return .foodCafeAngles
+        case .night: return .nightVerticals
+        }
+    }
+
+    /// 실시간 한 줄 코칭 배너 문구
+    public var coachLine: String {
+        "\(compositionRuleTitle) · \(suggestedApertureLCDText) · \(recommendedFocalLength.label) · \(ExposureDial.label(for: recommendedEV))"
+    }
+}
+
+/// 초보자 치트시트 분류
+public enum ProCheatSheetCategory: String, CaseIterable, Identifiable, Codable {
+    case aperture
+    case focalLength
+    case exposure
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .aperture: return "조리개 (F값) · 아웃포커싱"
+        case .focalLength: return "초점거리 (화각)"
+        case .exposure: return "노출 (EV 밝기)"
+        }
+    }
+
+    public var symbolName: String {
+        switch self {
+        case .aperture: return "camera.aperture"
+        case .focalLength: return "viewfinder"
+        case .exposure: return "plusminus"
+        }
+    }
+}
+
+/// 초보자 치트시트 1줄 항목
+public struct ProCheatSheetItem: Equatable, Hashable, Identifiable, Codable {
+    public let id: String
+    public let category: ProCheatSheetCategory
+    public let value: String
+    public let title: String
+    public let explanation: String
+
+    public init(id: String, category: ProCheatSheetCategory, value: String, title: String, explanation: String) {
+        self.id = id
+        self.category = category
+        self.value = value
+        self.title = title
+        self.explanation = explanation
+    }
+}
+
+public enum ProGuideCheatSheet {
+    /// 조리개·초점거리·노출을 어려운 용어 없이 풀어 쓴 안내
+    public static let introNote = "아이폰 카메라의 실제 조리개는 고정되어 있어요. 이 앱은 선택한 F값만큼 배경을 흐리는 아웃포커싱(보케)과 초점거리(화각), 노출(EV), 색감, 구도 가이드로 프로 감성을 만들어 냅니다."
+
+    public static let items: [ProCheatSheetItem] = [
+        ProCheatSheetItem(id: "ap-f14", category: .aperture, value: "f/1.4", title: "강한 아웃포커싱", explanation: "배경이 크게 뭉개지고 인물·주인공만 또렷하게 남아요."),
+        ProCheatSheetItem(id: "ap-f20", category: .aperture, value: "f/2.0", title: "인물·음식", explanation: "주인공은 선명하게, 뒤 배경은 부드럽게 흐려져요."),
+        ProCheatSheetItem(id: "ap-f28", category: .aperture, value: "f/2.8", title: "스냅", explanation: "배경이 살짝 흐려지며 주인공과 주변 분위기가 함께 담겨요."),
+        ProCheatSheetItem(id: "ap-f40", category: .aperture, value: "f/4.0", title: "선명", explanation: "배경 흐림이 적어 거리 풍경과 함께 인물을 담기 좋아요."),
+        ProCheatSheetItem(id: "ap-f80", category: .aperture, value: "f/8.0", title: "전체 또렷", explanation: "화면 안 모든 것이 또렷해요. 풍경·건축·단체 사진에 좋아요."),
+        ProCheatSheetItem(id: "fl-28", category: .focalLength, value: "28mm", title: "넓게 담기", explanation: "화각이 넓어 풍경·야경·좁은 실내를 시원하게 담아요."),
+        ProCheatSheetItem(id: "fl-35", category: .focalLength, value: "35mm", title: "사람 눈 느낌", explanation: "거리 스냅·카페에서 가장 자연스러운 화각이에요."),
+        ProCheatSheetItem(id: "fl-50", category: .focalLength, value: "50mm", title: "인물 클로즈업", explanation: "배경을 덜 담고 인물·디테일에 집중할 때 좋아요."),
+        ProCheatSheetItem(id: "ev-m07", category: .exposure, value: "-0.7 EV", title: "어둡게 (하이라이트 보호)", explanation: "네온·가로등·밝은 하늘이 하얗게 날아가지 않게 해요."),
+        ProCheatSheetItem(id: "ev-0", category: .exposure, value: "0.0 EV", title: "기본 밝기", explanation: "카메라가 계산한 기본 밝기예요. 대부분의 장면에 잘 맞아요."),
+        ProCheatSheetItem(id: "ev-p03", category: .exposure, value: "+0.3 EV", title: "살짝 밝게", explanation: "카페·음식·실내처럼 조금 밝게 보여 주고 싶을 때 좋아요."),
+        ProCheatSheetItem(id: "ev-p07", category: .exposure, value: "+0.7 EV", title: "밝게 (역광 보정)", explanation: "역광에서 얼굴이 어둡게 나올 때 밝기를 올려요.")
+    ]
+
+    public static func items(for category: ProCheatSheetCategory) -> [ProCheatSheetItem] {
+        items.filter { $0.category == category }
     }
 }
 

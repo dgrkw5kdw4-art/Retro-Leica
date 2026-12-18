@@ -820,4 +820,251 @@ final class RetroLeicaCamTests: XCTestCase {
         XCTAssertFalse(toggleSettings.ccdDateStampEnabled)
         XCTAssertFalse(toggleSettings.leicaWatermarkEnabled)
     }
+
+    // MARK: - Aperture Blur (Simulated Out-of-Focus)
+
+    func testApertureBlurOptionsLabelsAndMonotonicBlurRadiusDecrease() {
+        XCTAssertEqual(ApertureBlur.allCases, [.off, .f14, .f20, .f28, .f40, .f80])
+        XCTAssertEqual(ApertureBlur.f14.lcdText, "F1.4")
+        XCTAssertEqual(ApertureBlur.f20.lcdText, "F2.0")
+        XCTAssertEqual(ApertureBlur.f28.lcdText, "F2.8")
+        XCTAssertEqual(ApertureBlur.f40.lcdText, "F4.0")
+        XCTAssertEqual(ApertureBlur.f80.lcdText, "F8.0")
+        XCTAssertEqual(ApertureBlur.off.shortTitle, "OFF")
+        XCTAssertEqual(ApertureBlur.f14.shortTitle, "F1.4")
+        XCTAssertEqual(ApertureBlur.f14.apertureLabel, "f/1.4")
+        XCTAssertEqual(ApertureBlur.f20.apertureLabel, "f/2.0")
+        XCTAssertEqual(ApertureBlur.f40.apertureLabel, "f/4.0")
+        XCTAssertEqual(ApertureBlur.f80.apertureLabel, "f/8.0")
+        XCTAssertEqual(ApertureBlur.off.apertureLabel, "OFF")
+        XCTAssertNil(ApertureBlur.off.fNumber)
+        XCTAssertEqual(ApertureBlur.f14.fNumber!, 1.4, accuracy: 0.0001)
+        XCTAssertEqual(ApertureBlur.f80.fNumber!, 8.0, accuracy: 0.0001)
+
+        // OFF·F8.0은 블러 0, F1.4가 최대이며 F값이 커질수록 단조 감소한다.
+        XCTAssertEqual(ApertureBlur.off.blurStrength, 0.0, accuracy: 0.0001)
+        XCTAssertEqual(ApertureBlur.f80.blurStrength, 0.0, accuracy: 0.0001)
+        XCTAssertEqual(ApertureBlur.f14.blurStrength, 1.0, accuracy: 0.0001)
+        XCTAssertGreaterThan(ApertureBlur.f14.blurStrength, ApertureBlur.f20.blurStrength)
+        XCTAssertGreaterThan(ApertureBlur.f20.blurStrength, ApertureBlur.f28.blurStrength)
+        XCTAssertGreaterThan(ApertureBlur.f28.blurStrength, ApertureBlur.f40.blurStrength)
+        XCTAssertGreaterThan(ApertureBlur.f40.blurStrength, ApertureBlur.f80.blurStrength)
+
+        // 픽셀 반경: 짧은 변 3000px 기준 F1.4 = 72px, F8.0/OFF = 0, 단조 감소
+        let minSide: CGFloat = 3000
+        XCTAssertEqual(ApertureBlur.f14.blurRadius(forMinSide: minSide), 72.0, accuracy: 0.001)
+        XCTAssertEqual(ApertureBlur.f80.blurRadius(forMinSide: minSide), 0.0, accuracy: 0.0001)
+        XCTAssertEqual(ApertureBlur.off.blurRadius(forMinSide: minSide), 0.0, accuracy: 0.0001)
+        let radii = [ApertureBlur.f14, .f20, .f28, .f40].map { $0.blurRadius(forMinSide: minSide) }
+        for index in 0..<(radii.count - 1) {
+            XCTAssertGreaterThan(radii[index], radii[index + 1])
+        }
+        XCTAssertGreaterThan(radii.last!, 0)
+        XCTAssertEqual(ApertureBlur.f14.blurRadius(forMinSide: 0), 0.0, accuracy: 0.0001)
+
+        // 별칭 및 순환
+        let alias: SimulatedAperture = .f20
+        XCTAssertEqual(alias, ApertureBlur.f20)
+        XCTAssertEqual(ApertureBlur.off.next, .f14)
+        XCTAssertEqual(ApertureBlur.f14.next, .f20)
+        XCTAssertEqual(ApertureBlur.f80.next, .off)
+        for blur in ApertureBlur.allCases {
+            XCTAssertFalse(blur.displayTitle.isEmpty)
+        }
+    }
+
+    func testApertureBlurShowsOnTopLCDReadoutInRealTime() {
+        var settings = RetroSettings()
+        // OFF(원본)일 때는 기존처럼 초점거리 기반 조리개 표기
+        XCTAssertEqual(settings.apertureBlur, .off)
+        XCTAssertEqual(FakeExposureMeter.readout(for: settings).apertureText, "F1.4")
+
+        settings.apertureBlur = .f20
+        XCTAssertEqual(FakeExposureMeter.readout(for: settings).apertureText, "F2.0")
+        settings.apertureBlur = .f28
+        XCTAssertEqual(FakeExposureMeter.readout(for: settings).apertureText, "F2.8")
+        settings.apertureBlur = .f40
+        XCTAssertEqual(FakeExposureMeter.readout(for: settings).apertureText, "F4.0")
+        settings.apertureBlur = .f80
+        XCTAssertEqual(FakeExposureMeter.readout(for: settings).apertureText, "F8.0")
+
+        // CCD 모드에서도 선택한 F값이 그대로 표기된다.
+        settings.setBodyMode(.ccd)
+        settings.apertureBlur = .f14
+        XCTAssertEqual(FakeExposureMeter.readout(for: settings).apertureText, "F1.4")
+
+        // OFF로 되돌리면 다시 초점거리 기반(CCD는 F2.8) 표기
+        settings.apertureBlur = .off
+        XCTAssertEqual(FakeExposureMeter.readout(for: settings).apertureText, "F2.8")
+    }
+
+    // MARK: - Beginner Pro Guide (Scene Presets & Cheat Sheet)
+
+    func testProGuideScenesProvideFiveValidRecommendations() {
+        XCTAssertEqual(ProGuideScene.allCases.count, 5)
+        XCTAssertEqual(ProGuideScene.allCases.map { $0.chipTitle }, ["인물", "거리", "풍경", "카페", "야경"])
+        XCTAssertEqual(ProGuideScene.allCases.map { $0.rawValue }, ["portrait", "street", "landscape", "foodCafe", "night"])
+
+        // 장면별 아웃포커싱 F값 연동: 인물 F1.4 · 거리 F4.0 · 풍경 F8.0 · 카페 F2.0 · 야경 F1.4
+        XCTAssertEqual(ProGuideScene.portrait.suggestedAperture, .f14)
+        XCTAssertEqual(ProGuideScene.street.suggestedAperture, .f40)
+        XCTAssertEqual(ProGuideScene.landscape.suggestedAperture, .f80)
+        XCTAssertEqual(ProGuideScene.foodCafe.suggestedAperture, .f20)
+        XCTAssertEqual(ProGuideScene.night.suggestedAperture, .f14)
+        XCTAssertEqual(ProGuideScene.portrait.suggestedApertureLabel, "f/1.4")
+        XCTAssertEqual(ProGuideScene.street.suggestedApertureLabel, "f/4.0")
+        XCTAssertEqual(ProGuideScene.landscape.suggestedApertureLabel, "f/8.0")
+        XCTAssertEqual(ProGuideScene.foodCafe.suggestedApertureLabel, "f/2.0")
+        XCTAssertEqual(ProGuideScene.night.suggestedApertureLabel, "f/1.4")
+        XCTAssertEqual(ProGuideScene.portrait.suggestedApertureLCDText, "F1.4")
+        XCTAssertEqual(ProGuideScene.street.suggestedApertureLCDText, "F4.0")
+
+        let allowedFocal: [LeicaFocalLength] = [.mm28, .mm35, .mm50]
+        for scene in ProGuideScene.allCases {
+            XCTAssertTrue(allowedFocal.contains(scene.recommendedFocalLength), "\(scene)")
+            XCTAssertGreaterThanOrEqual(scene.recommendedEV, ExposureDial.minimumEV)
+            XCTAssertLessThanOrEqual(scene.recommendedEV, ExposureDial.maximumEV)
+            XCTAssertEqual(ExposureDial.snapped(scene.recommendedEV), scene.recommendedEV, accuracy: 0.0001)
+            XCTAssertFalse(scene.recommendedPresetTitle.isEmpty, "\(scene)")
+            XCTAssertFalse(scene.compositionRuleTitle.isEmpty, "\(scene)")
+            XCTAssertFalse(scene.tipText.isEmpty, "\(scene)")
+            XCTAssertFalse(scene.apertureExplanation.isEmpty, "\(scene)")
+            XCTAssertFalse(scene.displayTitle.isEmpty)
+            XCTAssertFalse(scene.symbolName.isEmpty)
+            XCTAssertTrue(scene.coachLine.contains(scene.compositionRuleTitle), "\(scene)")
+            XCTAssertTrue(scene.coachLine.contains(scene.suggestedApertureLCDText), "\(scene)")
+            XCTAssertTrue(scene.suggestedAperture.blurStrength > 0 || scene.suggestedAperture == .f80)
+        }
+
+        // 구도 가이드 종류와 장면별 대표 규칙
+        XCTAssertEqual(ProGuideScene.portrait.overlayKind, .portraitEyeline)
+        XCTAssertEqual(ProGuideScene.street.overlayKind, .streetDiagonal)
+        XCTAssertEqual(ProGuideScene.landscape.overlayKind, .landscapeThirds)
+        XCTAssertEqual(ProGuideScene.foodCafe.overlayKind, .foodCafeAngles)
+        XCTAssertEqual(ProGuideScene.night.overlayKind, .nightVerticals)
+        XCTAssertEqual(ProGuideScene.portrait.compositionRuleTitle, "상단 1/3 아이라인")
+        XCTAssertEqual(ProGuideScene.street.compositionRuleTitle, "35mm 2/3 스냅 포인트")
+        XCTAssertEqual(ProGuideScene.landscape.compositionRuleTitle, "삼분할 지평선")
+        XCTAssertEqual(ProGuideScene.foodCafe.compositionRuleTitle, "45° 사광 / 탑뷰")
+        XCTAssertEqual(ProGuideScene.night.compositionRuleTitle, "하이라이트 억제 -0.7 EV")
+    }
+
+    func testApplyingProGuideSceneSetsAllRecommendedSettings() {
+        for scene in ProGuideScene.allCases {
+            var settings = RetroSettings()
+            // 장면 추천과 다른 상태에서 시작
+            settings.setBodyMode(scene.recommendedBodyMode == .leica ? .ccd : .leica)
+            settings.leicaPreset = .mono
+            settings.ccdPreset = .cool
+            settings.focalLength = scene.recommendedFocalLength == .mm28 ? .mm50 : .mm28
+            settings.exposureEV = 1.33
+            settings.apertureBlur = .off
+            XCTAssertFalse(settings.matchesProGuideScene(scene))
+
+            settings.applyProGuideScene(scene)
+
+            XCTAssertEqual(settings.bodyMode, scene.recommendedBodyMode, "\(scene)")
+            XCTAssertEqual(settings.aspectRatio, scene.recommendedBodyMode.defaultAspectRatio, "\(scene)")
+            XCTAssertEqual(settings.focalLength, scene.recommendedFocalLength, "\(scene)")
+            XCTAssertEqual(settings.exposureEV, ExposureDial.snapped(scene.recommendedEV), accuracy: 0.0001, "\(scene)")
+            XCTAssertEqual(settings.apertureBlur, scene.suggestedAperture, "\(scene)")
+            switch scene.recommendedBodyMode {
+            case .leica:
+                XCTAssertEqual(settings.leicaPreset, scene.recommendedLeicaPreset, "\(scene)")
+            case .ccd:
+                XCTAssertEqual(settings.ccdPreset, scene.recommendedCCDPreset, "\(scene)")
+            }
+            XCTAssertTrue(settings.matchesProGuideScene(scene), "\(scene)")
+
+            // 상단 LCD F값도 추천 F값으로 즉시 표기된다.
+            XCTAssertEqual(FakeExposureMeter.readout(for: settings).apertureText, scene.suggestedApertureLCDText, "\(scene)")
+
+            // 선택한 아웃포커싱이 해석된 필터 파라미터와 연결된다.
+            XCTAssertEqual(settings.resolvedFilterParameters().exposureEV, settings.exposureEV, accuracy: 0.0001)
+
+            // F값을 수동으로 바꾸면 "적용됨" 상태가 해제된다.
+            settings.apertureBlur = scene.suggestedAperture == .f14 ? .f80 : .f14
+            XCTAssertFalse(settings.matchesProGuideScene(scene), "\(scene)")
+        }
+
+        // 대표 케이스 상세 확인
+        var portrait = RetroSettings()
+        portrait.applyProGuideScene(.portrait)
+        XCTAssertEqual(portrait.bodyMode, .leica)
+        XCTAssertEqual(portrait.leicaPreset, .std)
+        XCTAssertEqual(portrait.focalLength, .mm50)
+        XCTAssertEqual(portrait.aspectRatio, .r3x2)
+        XCTAssertEqual(portrait.exposureEV, 0.0, accuracy: 0.0001)
+        XCTAssertEqual(portrait.apertureBlur, .f14)
+        XCTAssertEqual(portrait.activeFilterID, "LEICA-STD")
+
+        var night = RetroSettings()
+        night.applyProGuideScene(.night)
+        XCTAssertEqual(night.bodyMode, .ccd)
+        XCTAssertEqual(night.ccdPreset, .ccd2004)
+        XCTAssertEqual(night.focalLength, .mm28)
+        XCTAssertEqual(night.aspectRatio, .r4x3)
+        XCTAssertEqual(night.exposureEV, -0.67, accuracy: 0.0001)
+        XCTAssertEqual(ExposureDial.label(for: night.exposureEV), "EV -0.7")
+        XCTAssertEqual(night.apertureBlur, .f14)
+
+        var food = RetroSettings()
+        food.applyProGuideScene(.foodCafe)
+        XCTAssertEqual(food.bodyMode, .ccd)
+        XCTAssertEqual(food.ccdPreset, .softGlow)
+        XCTAssertEqual(food.exposureEV, 0.33, accuracy: 0.0001)
+        XCTAssertEqual(food.apertureBlur, .f20)
+
+        var street = RetroSettings()
+        street.applyProGuideScene(.street)
+        XCTAssertEqual(street.leicaPreset, .chr)
+        XCTAssertEqual(street.focalLength, .mm35)
+        XCTAssertEqual(street.apertureBlur, .f40)
+
+        var landscape = RetroSettings()
+        landscape.applyProGuideScene(.landscape)
+        XCTAssertEqual(landscape.leicaPreset, .viv)
+        XCTAssertEqual(landscape.focalLength, .mm28)
+        XCTAssertEqual(landscape.apertureBlur, .f80)
+        XCTAssertEqual(landscape.apertureBlur.blurRadius(forMinSide: 3000), 0.0, accuracy: 0.0001)
+    }
+
+    func testProGuideCheatSheetCoversApertureFocalLengthAndExposure() {
+        XCTAssertEqual(ProCheatSheetCategory.allCases, [.aperture, .focalLength, .exposure])
+        XCTAssertTrue(ProGuideCheatSheet.introNote.contains("고정"), "실제 조리개 고정 안내 포함")
+        XCTAssertFalse(ProGuideCheatSheet.introNote.isEmpty)
+
+        let items = ProGuideCheatSheet.items
+        XCTAssertFalse(items.isEmpty)
+        XCTAssertEqual(Set(items.map { $0.id }).count, items.count, "치트시트 id는 중복되지 않아야 함")
+
+        for category in ProCheatSheetCategory.allCases {
+            let categoryItems = ProGuideCheatSheet.items(for: category)
+            XCTAssertFalse(categoryItems.isEmpty, "\(category)")
+            XCTAssertTrue(categoryItems.allSatisfy { $0.category == category })
+            XCTAssertFalse(category.title.isEmpty)
+            XCTAssertFalse(category.symbolName.isEmpty)
+            for item in categoryItems {
+                XCTAssertFalse(item.value.isEmpty)
+                XCTAssertFalse(item.title.isEmpty)
+                XCTAssertFalse(item.explanation.isEmpty)
+            }
+        }
+
+        let apertureValues = ProGuideCheatSheet.items(for: .aperture).map { $0.value }
+        XCTAssertEqual(apertureValues, ["f/1.4", "f/2.0", "f/2.8", "f/4.0", "f/8.0"])
+        let apertureValuesMatchOptions = ProGuideCheatSheet.items(for: .aperture).map { $0.value }
+            == ApertureBlur.allCases.filter { $0 != .off }.map { $0.apertureLabel }
+        XCTAssertTrue(apertureValuesMatchOptions)
+
+        let focalValues = ProGuideCheatSheet.items(for: .focalLength).map { $0.value }
+        XCTAssertEqual(focalValues, ["28mm", "35mm", "50mm"])
+        XCTAssertEqual(focalValues, LeicaFocalLength.allCases.map { $0.label })
+
+        let exposureValues = ProGuideCheatSheet.items(for: .exposure).map { $0.value }
+        XCTAssertTrue(exposureValues.contains("-0.7 EV"))
+        XCTAssertTrue(exposureValues.contains("0.0 EV"))
+        XCTAssertTrue(exposureValues.contains("+0.3 EV"))
+        XCTAssertTrue(exposureValues.contains("+0.7 EV"))
+    }
 }

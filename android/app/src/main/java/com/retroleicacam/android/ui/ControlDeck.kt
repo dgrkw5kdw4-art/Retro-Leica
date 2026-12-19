@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -38,15 +39,16 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.retroleicacam.android.core.ApertureBlur
@@ -67,12 +69,24 @@ import com.retroleicacam.android.core.NikonPreset
 import com.retroleicacam.android.core.PhysicalAperture
 import com.retroleicacam.android.core.PolaroidPreset
 import com.retroleicacam.android.core.RetroSettings
+import com.retroleicacam.android.core.ShutterStyle
 import com.retroleicacam.android.core.TorchSetting
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
-
+/**
+ * 하단 DSLR 컨트롤 데크 (v2 브랜드 스킨).
+ * 1) 상판 모델 플레이트(LEICA M6 · CANON AE-1 · NIKON FM2 …) + Q/GUIDE
+ * 2) 카메라 모델 다이얼 (바디 모드 전환)
+ * 3) 필름 프리셋 다이얼
+ * 4) EV LED 노출계 (-2..0..+2)
+ * 5) 노출 모드/셔터/ISO/해상도/히스토그램 스트립
+ * 6) 기계식 PHYS/SIM 다이얼 + 브랜드 셔터 버튼
+ * 7) 하단 조작부: 필름롤 · 4컷 · 캠코더 · 갤러리 · 전/후면
+ */
 @Composable
 fun ControlDeck(vm: CameraViewModel, isLandscape: Boolean = false, modifier: Modifier = Modifier) {
     val p = LocalRetroPalette.current
@@ -82,55 +96,36 @@ fun ControlDeck(vm: CameraViewModel, isLandscape: Boolean = false, modifier: Mod
     Box(
         modifier
             .clip(RoundedCornerShape(14.dp))
-            .background(Brush.verticalGradient(listOf(p.deckTop, p.deckBottom)))
-            .border(1.dp, p.deckBorder, RoundedCornerShape(14.dp))
+            .brandSkin(p)
+            .border(1.dp, if (p.isLightPlate) colorOf(0x6A6E6C) else p.deckBorder, RoundedCornerShape(14.dp))
     ) {
         Column(
             Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = if (isLandscape) 8.dp else 10.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(if (isLandscape) 5.dp else 6.dp)
+                .padding(horizontal = if (isLandscape) 7.dp else 8.dp, vertical = 5.dp),
+            verticalArrangement = Arrangement.spacedBy(if (isLandscape) 4.dp else 5.dp)
         ) {
-            // 1) 바디 모드 스위치 + Q 버튼
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                BodyModeSwitch(vm, Modifier.weight(1f, fill = false))
-                Spacer(Modifier.weight(1f))
-                Row(
-                    Modifier
-                        .clip(RoundedCornerShape(5.dp))
-                        .background(if (showQuickMenu) p.amber else colorOf(0x2A2B2E))
-                        .border(1.dp, if (showQuickMenu) Color.Transparent else p.amber.copy(alpha = 0.55f), RoundedCornerShape(5.dp))
-                        .clickable {
-                            showQuickMenu = !showQuickMenu
-                            vm.playDialClickWithHaptic(view)
-                        }
-                        .padding(horizontal = 9.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("Q", color = if (showQuickMenu) p.bodyBlack else p.lcdBright, fontSize = 12.sp, fontWeight = FontWeight.Black, fontFamily = mono)
-                    Spacer(Modifier.width(4.dp))
-                    Text("MENU", color = if (showQuickMenu) p.bodyBlack else p.lcdBright, fontSize = 7.5.sp, fontWeight = FontWeight.Bold, fontFamily = mono)
-                }
-            }
+            // 1) 상판 모델 플레이트 + Q / GUIDE / ?
+            DeckHeader(vm, showQuickMenu, view) { showQuickMenu = !showQuickMenu }
 
-            // 2) EV 노출 보정 눈금 룰러
-            EVRuler(vm)
+            // 2) 카메라 모델 다이얼 (LEICA M6 · CANON AE-1 · NIKON FM2 · HB 500C/M · CONTAX T2 · SX-70 …)
+            CameraModelDial(vm, isLandscape)
 
-            // 2.4) 물리 가변 조리개 선택 바 (SIM 폴백)
-            PhysicalApertureSelector(vm)
-
-            // 2.5) 아웃포커싱 F값 선택 바
-            ApertureSelector(vm)
-
-            // 2.6) 수동 노출 · 해상도 · 히스토그램
-            HardwareExposureStrip(vm)
-
-            // 3) 모드/필름 프리셋 휠
+            // 3) 필름 프리셋 다이얼
             PresetWheel(vm)
 
-            // 4) 썸네일 / 대형 메탈 셔터 / 갤러리·전후면
-            ShutterRow(vm, isLandscape, view)
+            // 4) EV 노출 보정 LED 눈금 룰러
+            EVRuler(vm)
+
+            // 5) 노출 모드 · 셔터 · ISO · 해상도 · 히스토그램
+            HardwareExposureStrip(vm)
+
+            // 6) 기계식 PHYS/SIM 다이얼 + 브랜드 셔터 버튼
+            DialShutterRow(vm, view, isLandscape)
+
+            // 7) 하단 조작부: 필름롤 · 4컷 포토부스 · 캠코더 · 갤러리 · 전/후면
+            DeckActionBar(vm, view, isLandscape)
         }
 
         if (showQuickMenu) {
@@ -140,36 +135,113 @@ fun ControlDeck(vm: CameraViewModel, isLandscape: Boolean = false, modifier: Mod
 }
 
 @Composable
-private fun BodyModeSwitch(vm: CameraViewModel, modifier: Modifier = Modifier) {
+private fun DeckHeader(vm: CameraViewModel, showQuickMenu: Boolean, view: View, onToggleQuick: () -> Unit) {
     val p = LocalRetroPalette.current
-    val selected = vm.settings.bodyMode
-    Row(
-        modifier
-            .clip(RoundedCornerShape(6.dp))
-            .background(colorOf(0x08080A))
-            .border(1.dp, colorOf(0x3A3C41), RoundedCornerShape(6.dp))
-            .horizontalScroll(rememberScrollState())
-            .padding(2.dp),
-        horizontalArrangement = Arrangement.spacedBy(2.dp)
-    ) {
-        BodyMode.entries.forEach { item ->
-            val isSel = selected == item
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            BrandModelPlate(p, Modifier.weight(1f, fill = false), compact = true)
+            Spacer(Modifier.weight(1f))
             Text(
-                item.shortTitle,
-                color = if (isSel) p.paperWhite else colorOf(0x8D8F94),
-                fontSize = 8.sp,
-                fontWeight = FontWeight.Black,
-                fontFamily = mono,
-                maxLines = 1,
+                "GUIDE",
+                color = if (vm.isGuideEnabled) p.bodyBlack else p.plateText,
+                fontSize = 7.sp, fontWeight = FontWeight.Black, fontFamily = mono,
                 modifier = Modifier
                     .clip(RoundedCornerShape(4.dp))
-                    .background(if (isSel) p.amber.copy(alpha = 0.95f) else Color.Transparent)
-                    .clickable {
-                        vm.updateSettings { it.copy().apply { setBodyMode(item) } }
-                        vm.playDialClick()
-                    }
+                    .background(if (vm.isGuideEnabled) p.amber else Color.Black.copy(alpha = 0.42f))
+                    .border(0.8.dp, if (vm.isGuideEnabled) Color.Transparent else p.amber.copy(alpha = 0.7f), RoundedCornerShape(4.dp))
+                    .clickable { vm.isGuideEnabled = !vm.isGuideEnabled }
                     .padding(horizontal = 6.dp, vertical = 5.dp)
             )
+            Spacer(Modifier.width(4.dp))
+            Box(
+                Modifier
+                    .size(24.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(Color.Black.copy(alpha = 0.42f))
+                    .border(0.8.dp, p.amber.copy(alpha = 0.7f), RoundedCornerShape(4.dp))
+                    .clickable { vm.showCheatSheet = true },
+                contentAlignment = Alignment.Center
+            ) {
+                Text("?", color = p.plateText, fontSize = 11.sp, fontWeight = FontWeight.Black, fontFamily = mono)
+            }
+            Spacer(Modifier.width(4.dp))
+            Row(
+                Modifier
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(if (showQuickMenu) p.amber else Color.Black.copy(alpha = 0.42f))
+                    .border(0.8.dp, if (showQuickMenu) Color.Transparent else p.amber.copy(alpha = 0.7f), RoundedCornerShape(4.dp))
+                    .clickable { onToggleQuick(); vm.playDialClickWithHaptic(view) }
+                    .padding(horizontal = 7.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Q", color = if (showQuickMenu) p.bodyBlack else p.plateText, fontSize = 11.sp, fontWeight = FontWeight.Black, fontFamily = mono)
+                Spacer(Modifier.width(3.dp))
+                Text("MENU", color = if (showQuickMenu) p.bodyBlack else p.plateText, fontSize = 6.5.sp, fontWeight = FontWeight.Bold, fontFamily = mono)
+            }
+        }
+        Spacer(Modifier.height(3.dp))
+        BrandStripeBar(p, Modifier.fillMaxWidth().height(if (p.theme.stripeStyle == com.retroleicacam.android.core.BrandStripe.POLAROID_RAINBOW) 10.dp else 3.dp).clip(RoundedCornerShape(2.dp)))
+    }
+}
+
+@Composable
+private fun CameraModelDial(vm: CameraViewModel, isLandscape: Boolean) {
+    val p = LocalRetroPalette.current
+    val view = LocalView.current
+    val selected = vm.settings.bodyMode
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        BodyMode.entries.forEach { mode ->
+            val isSel = mode == selected
+            val theme = mode.brandTheme
+            val chipBrush: Brush = if (isSel) {
+                Brush.verticalGradient(listOf(p.plateTop, p.plateBottom))
+            } else {
+                Brush.verticalGradient(listOf(colorOf(0x74777A), colorOf(0x3A3C3F)))
+            }
+            val titleColor = if (isSel) p.plateText else colorOf(0xEDECE6)
+            val subColor = if (isSel) p.plateText.copy(alpha = 0.78f) else colorOf(0xBEBDB7)
+            Column(
+                Modifier
+                    .clip(RoundedCornerShape(5.dp))
+                    .background(chipBrush)
+                    .border(if (isSel) 2.dp else 1.dp, if (isSel) p.amber else Color.Black.copy(alpha = 0.38f), RoundedCornerShape(5.dp))
+                    .clickable {
+                        vm.updateSettings { it.copy().apply { setBodyMode(mode) } }
+                        vm.playDialClickWithHaptic(view)
+                    }
+                    .padding(horizontal = 8.dp, vertical = if (isLandscape) 2.dp else 3.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    mode.dialTitle,
+                    color = titleColor,
+                    fontSize = 8.5.sp, fontWeight = FontWeight.Black, fontFamily = mono, maxLines = 1
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(4.dp).clip(CircleShape).background(colorOf(theme.accentHex)))
+                    Spacer(Modifier.width(3.dp))
+                    Text(
+                        theme.shortModel,
+                        color = subColor,
+                        fontSize = 6.sp, fontWeight = FontWeight.Bold, fontFamily = mono, maxLines = 1
+                    )
+                }
+                Canvas(Modifier.width(42.dp).height(3.dp)) {
+                    val n = 9
+                    for (i in 0 until n) {
+                        val x = size.width * i / (n - 1)
+                        val th = if (i == 0 || i == n - 1 || i == n / 2) size.height else size.height * 0.55f
+                        drawLine(Color.Black.copy(alpha = 0.45f), Offset(x, 0f), Offset(x, th), 1f)
+                    }
+                }
+            }
         }
     }
 }
@@ -183,22 +255,35 @@ private fun EVRuler(vm: CameraViewModel) {
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(6.dp))
-            .background(colorOf(0x0E0F11))
-            .border(1.dp, colorOf(0x2E3034), RoundedCornerShape(6.dp))
-            .padding(horizontal = 8.dp, vertical = 4.dp)
+            .background(colorOf(0x0C0D0F))
+            .border(1.dp, p.deckBorder, RoundedCornerShape(6.dp))
+            .padding(horizontal = 8.dp, vertical = 3.dp)
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("EXPOSURE COMP", color = p.textDim, fontSize = 7.5.sp, fontWeight = FontWeight.Bold, fontFamily = mono, letterSpacing = 0.8.sp)
+            Text("EXPOSURE METER", color = p.textDim, fontSize = 7.sp, fontWeight = FontWeight.Bold, fontFamily = mono, letterSpacing = 0.8.sp)
             Spacer(Modifier.weight(1f))
-            Text(ExposureDial.label(ev), color = if (abs(ev) > 0.001) p.amber else p.lcdBright, fontSize = 10.sp, fontWeight = FontWeight.Bold, fontFamily = mono)
+            Text(
+                ExposureDial.label(ev),
+                color = if (abs(ev) > 0.001) p.lcdAmber else p.lcdBright,
+                fontSize = 10.sp, fontWeight = FontWeight.Black, fontFamily = mono
+            )
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            listOf("-2", "-1", "0", "+1", "+2").forEachIndexed { i, label ->
+                Text(
+                    label,
+                    color = if (i == 2) p.lcdAmber else p.lcdDim,
+                    fontSize = 7.sp, fontWeight = FontWeight.Bold, fontFamily = mono
+                )
+            }
         }
         Canvas(
             Modifier
                 .fillMaxWidth()
-                .height(30.dp)
+                .height(24.dp)
                 .pointerInput(Unit) {
                     detectTapGestures { pos ->
-                        val inset = 12.dp.toPx()
+                        val inset = 10.dp.toPx()
                         val usable = max(1f, size.width - inset * 2)
                         val newEv = ExposureDial.evForNormalizedPosition(((pos.x - inset) / usable).toDouble())
                         vm.updateSettings { it.copy(exposureEV = newEv) }
@@ -208,7 +293,7 @@ private fun EVRuler(vm: CameraViewModel) {
                 .pointerInput(Unit) {
                     detectDragGestures { change, _ ->
                         change.consume()
-                        val inset = 12.dp.toPx()
+                        val inset = 10.dp.toPx()
                         val usable = max(1f, size.width - inset * 2)
                         val newEv = ExposureDial.evForNormalizedPosition(((change.position.x - inset) / usable).toDouble())
                         if (newEv != vm.settings.exposureEV) {
@@ -218,124 +303,34 @@ private fun EVRuler(vm: CameraViewModel) {
                     }
                 }
         ) {
-            val inset = 12.dp.toPx()
+            val inset = 10.dp.toPx()
             val usable = max(1f, size.width - inset * 2)
-            val centerY = 8.dp.toPx()
-            // 1/3 스톱 눈금 13개
+            val centerY = size.height * 0.5f
+            val snapped = ExposureDial.snapped(ev)
             ExposureDial.stops.forEach { stop ->
                 val px = inset + ExposureDial.normalizedPosition(stop).toFloat() * usable
                 val isMajor = abs(stop - stop.roundToInt()) < 0.01
                 val isCenter = abs(stop) < 0.01
+                val active = abs(stop - snapped) < 0.17
                 val color = when {
-                    isCenter -> p.leicaRed.copy(alpha = 0.95f)
-                    isMajor -> Color.White.copy(alpha = 0.75f)
-                    else -> Color.White.copy(alpha = 0.35f)
+                    active -> p.lcdAmber
+                    isCenter -> p.lcdAmber.copy(alpha = 0.9f)
+                    isMajor -> Color.White.copy(alpha = 0.78f)
+                    else -> Color.White.copy(alpha = 0.36f)
                 }
-                val h = if (isMajor) 13.dp.toPx() else 8.dp.toPx()
-                val cy = if (isCenter) 9.dp.toPx() else 8.dp.toPx()
-                drawLine(color, Offset(px, cy - h / 2), Offset(px, cy + h / 2), if (isMajor) 1.4.dp.toPx() else 1.dp.toPx())
+                val h = if (isMajor) 14.dp.toPx() else 8.dp.toPx()
+                drawLine(color, Offset(px, centerY - h / 2), Offset(px, centerY + h / 2), if (isMajor) 2.dp.toPx() else 1.2.dp.toPx(), cap = StrokeCap.Round)
             }
-            // -2, -1, 0, +1, +2 라벨 (도형 대신 짧은 선 + tick 표시)
-            listOf(-2, -1, 0, 1, 2).forEach { tick ->
-                val px = inset + ExposureDial.normalizedPosition(tick.toDouble()).toFloat() * usable
-                drawCircle(colorOf(0x9A9C9F), 1.4.dp.toPx(), Offset(px, 24.dp.toPx()))
-            }
-            // 인디케이터
             val indicatorX = inset + ExposureDial.normalizedPosition(ev).toFloat() * usable
-            val indicatorColor = if (abs(ev) > 0.001) p.amber else p.leicaRed
+            val indicatorColor = if (abs(ev) > 0.001) p.lcdAmber else p.leicaRed
             val tri = Path().apply {
-                moveTo(indicatorX - 5.dp.toPx(), 1.dp.toPx())
-                lineTo(indicatorX + 5.dp.toPx(), 1.dp.toPx())
-                lineTo(indicatorX, 6.dp.toPx())
+                moveTo(indicatorX - 5.dp.toPx(), size.height - 5.dp.toPx())
+                lineTo(indicatorX + 5.dp.toPx(), size.height - 5.dp.toPx())
+                lineTo(indicatorX, size.height - 0.5.dp.toPx())
                 close()
             }
             drawPath(tri, indicatorColor)
-            drawLine(indicatorColor, Offset(indicatorX, 8.dp.toPx()), Offset(indicatorX, 26.dp.toPx()), 2.dp.toPx())
-        }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-            listOf("-2", "-1", "0", "+1", "+2").forEach {
-                Text(it, color = colorOf(0x9A9C9F), fontSize = 7.sp, fontFamily = mono)
-            }
-        }
-    }
-}
-
-@Composable
-private fun PhysicalApertureSelector(vm: CameraViewModel) {
-    val p = LocalRetroPalette.current
-    val selected = vm.settings.physicalAperture
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(6.dp))
-            .background(colorOf(0x0E0F11))
-            .border(1.dp, colorOf(0x2E3034), RoundedCornerShape(6.dp))
-            .padding(horizontal = 6.dp, vertical = 3.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(3.dp)
-    ) {
-        Text("PHYS", color = if (selected == PhysicalAperture.AUTO) p.textDim else p.leicaRed, fontSize = 7.sp, fontWeight = FontWeight.Black, fontFamily = mono)
-        PhysicalAperture.entries.forEach { item ->
-            val isSel = selected == item
-            Text(
-                item.shortTitle,
-                color = if (isSel) p.bodyBlack else p.lcdBright,
-                fontSize = 7.5.sp,
-                fontWeight = FontWeight.Black,
-                fontFamily = mono,
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-                modifier = Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(if (isSel) p.amber else colorOf(0x1B1C1F))
-                    .border(0.8.dp, if (isSel) Color.Transparent else p.amber.copy(alpha = 0.4f), RoundedCornerShape(4.dp))
-                    .clickable {
-                        vm.updateSettings { it.copy(physicalAperture = item) }
-                        vm.playDialClick()
-                    }
-                    .padding(vertical = 4.dp)
-            )
-        }
-    }
-}
-
-@Composable
-private fun ApertureSelector(vm: CameraViewModel) {
-    val p = LocalRetroPalette.current
-    val selected = vm.settings.apertureBlur
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(6.dp))
-            .background(colorOf(0x0E0F11))
-            .border(1.dp, colorOf(0x2E3034), RoundedCornerShape(6.dp))
-            .padding(horizontal = 6.dp, vertical = 3.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(3.dp)
-    ) {
-        Text("SIM", color = if (selected == ApertureBlur.OFF) p.textDim else p.amber, fontSize = 7.sp, fontWeight = FontWeight.Black, fontFamily = mono)
-        ApertureBlur.entries.forEach { item ->
-            val isSel = selected == item
-            Text(
-                item.shortTitle,
-                color = if (isSel) p.bodyBlack else p.lcdBright,
-                fontSize = 7.5.sp,
-                fontWeight = FontWeight.Black,
-                fontFamily = mono,
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-                modifier = Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(if (isSel) p.amber else colorOf(0x1B1C1F))
-                    .border(0.8.dp, if (isSel) Color.Transparent else p.amber.copy(alpha = 0.4f), RoundedCornerShape(4.dp))
-                    .clickable {
-                        vm.updateSettings { it.copy(apertureBlur = item) }
-                        vm.playDialClick()
-                    }
-                    .padding(vertical = 4.dp)
-            )
+            drawLine(indicatorColor, Offset(indicatorX, 1.dp.toPx()), Offset(indicatorX, size.height - 6.dp.toPx()), 1.8.dp.toPx(), cap = StrokeCap.Round)
         }
     }
 }
@@ -386,7 +381,7 @@ private fun HardwareExposureStrip(vm: CameraViewModel) {
                 modifier = Modifier
                     .clip(RoundedCornerShape(4.dp))
                     .background(colorOf(0x1B1C1F))
-                    .border(0.8.dp, colorOf(0x2E3034), RoundedCornerShape(4.dp))
+                    .border(0.8.dp, p.deckBorder, RoundedCornerShape(4.dp))
                     .clickable { vm.updateSettings { it.copy(exposureMode = ExposureControlMode.MANUAL) } }
                     .padding(horizontal = 6.dp, vertical = 5.dp)
             )
@@ -397,7 +392,7 @@ private fun HardwareExposureStrip(vm: CameraViewModel) {
             Modifier
                 .clip(RoundedCornerShape(4.dp))
                 .background(colorOf(0x1B1C1F))
-                .border(0.8.dp, colorOf(0x2E3034), RoundedCornerShape(4.dp))
+                .border(0.8.dp, p.deckBorder, RoundedCornerShape(4.dp))
                 .clickable {
                     vm.updateSettings { it.copy(photoResolution = it.photoResolution.nextClamped(vm.maxPhotoMegapixels)) }
                     vm.playDialClick()
@@ -421,6 +416,18 @@ private fun HardwareExposureStrip(vm: CameraViewModel) {
                 .clickable { vm.updateSettings { it.copy(histogramEnabled = !it.histogramEnabled) } }
                 .padding(horizontal = 6.dp, vertical = 5.dp)
         )
+
+        // 물리 가변 조리개 지원 표시 (SIM 폴백)
+        Text(
+            if (s.physicalAperture == PhysicalAperture.AUTO) "PHYS AUTO" else "PHYS ${s.physicalAperture.lcdText}",
+            color = if (s.physicalAperture == PhysicalAperture.AUTO) p.textDim else p.leicaRed,
+            fontSize = 7.sp, fontWeight = FontWeight.Black, fontFamily = mono,
+            modifier = Modifier
+                .clip(RoundedCornerShape(4.dp))
+                .background(colorOf(0x1B1C1F))
+                .border(0.8.dp, p.deckBorder, RoundedCornerShape(4.dp))
+                .padding(horizontal = 5.dp, vertical = 5.dp)
+        )
     }
 }
 
@@ -431,7 +438,7 @@ private fun StepperChip(title: String, value: String, onDecrement: () -> Unit, o
         Modifier
             .clip(RoundedCornerShape(4.dp))
             .background(colorOf(0x1B1C1F))
-            .border(0.8.dp, colorOf(0x2E3034), RoundedCornerShape(4.dp))
+            .border(0.8.dp, p.deckBorder, RoundedCornerShape(4.dp))
             .padding(horizontal = 2.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -451,7 +458,7 @@ private fun PresetWheel(vm: CameraViewModel) {
     val view = LocalView.current
     Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         when (s.bodyMode) {
@@ -491,12 +498,12 @@ private fun PresetWheel(vm: CameraViewModel) {
 @Composable
 private fun DialChipButton(title: String, caption: String, selected: Boolean, accent: Color, onClick: () -> Unit) {
     val p = LocalRetroPalette.current
-    val gradient = if (selected) listOf(colorOf(0xA9A9A5), colorOf(0x6F6F6C)) else listOf(colorOf(0xE6E6E1), colorOf(0xA9A9A4))
+    val gradient = if (selected) listOf(colorOf(0xB4B4B0), colorOf(0x63635F)) else listOf(colorOf(0xE8E8E3), colorOf(0xA6A6A1))
     Column(
         Modifier
             .clip(RoundedCornerShape(6.dp))
             .background(Brush.verticalGradient(gradient))
-            .border(if (selected) 2.dp else 1.dp, if (selected) accent else Color.Black.copy(alpha = 0.3f), RoundedCornerShape(6.dp))
+            .border(if (selected) 2.dp else 1.dp, if (selected) accent else Color.Black.copy(alpha = 0.32f), RoundedCornerShape(6.dp))
             .clickable { onClick() }
             .padding(horizontal = 10.dp, vertical = 5.dp),
         horizontalAlignment = Alignment.CenterHorizontally
@@ -507,16 +514,58 @@ private fun DialChipButton(title: String, caption: String, selected: Boolean, ac
 }
 
 @Composable
-private fun ShutterRow(vm: CameraViewModel, isLandscape: Boolean, view: View) {
+private fun DialShutterRow(vm: CameraViewModel, view: View, isLandscape: Boolean) {
     val p = LocalRetroPalette.current
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    val s = vm.settings
+    Row(
+        Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceEvenly
+    ) {
+        BrandDial(
+            p = p,
+            title = "PHYS F",
+            value = s.physicalAperture.lcdText,
+            activeIndex = s.physicalAperture.ordinal,
+            optionCount = PhysicalAperture.entries.size,
+            size = if (isLandscape) 66.dp else 74.dp,
+            onClick = {
+                vm.updateSettings { it.copy(physicalAperture = it.physicalAperture.next) }
+                vm.playDialClickWithHaptic(view)
+            }
+        )
+        ShutterButton(vm, view, size = if (isLandscape) 80.dp else 92.dp)
+        BrandDial(
+            p = p,
+            title = "SIM F",
+            value = s.apertureBlur.shortTitle,
+            activeIndex = s.apertureBlur.ordinal,
+            optionCount = ApertureBlur.entries.size,
+            size = if (isLandscape) 66.dp else 74.dp,
+            onClick = {
+                vm.updateSettings { it.copy(apertureBlur = it.apertureBlur.next) }
+                vm.playDialClickWithHaptic(view)
+            }
+        )
+    }
+}
+
+@Composable
+private fun DeckActionBar(vm: CameraViewModel, view: View, isLandscape: Boolean) {
+    val p = LocalRetroPalette.current
+    val s = vm.settings
+    Row(
+        Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
         // 필름 롤 썸네일
         Box(
             Modifier
-                .size(46.dp)
+                .size(if (isLandscape) 38.dp else 44.dp)
                 .clip(RoundedCornerShape(5.dp))
                 .background(colorOf(0x1A1B1D))
-                .border(1.5.dp, colorOf(0xB9B9B4), RoundedCornerShape(5.dp))
+                .border(1.6.dp, p.amber.copy(alpha = 0.85f), RoundedCornerShape(5.dp))
                 .clickable { vm.activeSheet = AppSheet.FilmRoll },
             contentAlignment = Alignment.Center
         ) {
@@ -529,42 +578,75 @@ private fun ShutterRow(vm: CameraViewModel, isLandscape: Boolean, view: View) {
                 )
             } ?: Text("▣", color = p.textDim, fontSize = 16.sp)
         }
-        Spacer(Modifier.weight(1f))
-        ShutterButton(vm, view)
-        Spacer(Modifier.weight(1f))
-        Row(horizontalArrangement = Arrangement.spacedBy(if (isLandscape) 6.dp else 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            RoundDeckButton("▤", "GALLERY", p.amber, compact = isLandscape) { vm.activeSheet = AppSheet.Gallery }
-            RoundDeckButton("⟲", if (vm.settings.cameraPosition == CameraPosition.BACK) "FRONT" else "BACK", p.leicaRed, compact = isLandscape) {
-                val next = if (vm.settings.cameraPosition == CameraPosition.BACK) CameraPosition.FRONT else CameraPosition.BACK
-                vm.clearFocusPoint()
-                vm.updateSettings { it.copy(cameraPosition = next, torch = if (next == CameraPosition.FRONT) TorchSetting.OFF else it.torch) }
-                vm.playDialClickWithHaptic(view)
+
+        DeckActionButton("▦", "4컷", accent = p.amber, active = false, compact = isLandscape) {
+            vm.openPhotoBooth(null, s.resolvedFilmLook)
+        }
+        DeckActionButton(
+            if (s.captureMode == CaptureMode.VIDEO) "●" else "▶",
+            if (s.captureMode == CaptureMode.VIDEO) "CAM" else "PHOTO",
+            accent = if (s.captureMode == CaptureMode.VIDEO) colorOf(0xFF3B30) else p.amber,
+            active = s.captureMode == CaptureMode.VIDEO,
+            compact = isLandscape
+        ) {
+            if (!vm.isRecording) {
+                vm.updateSettings { it.copy(captureMode = it.captureMode.next) }
+                vm.playDialClick()
             }
         }
+        DeckActionButton("▤", "GALLERY", accent = p.lcdAmber, active = false, compact = isLandscape) {
+            vm.activeSheet = AppSheet.Gallery
+        }
+        DeckActionButton(
+            "⟲",
+            if (s.cameraPosition == CameraPosition.BACK) "FRONT" else "BACK",
+            accent = p.leicaRed,
+            active = false,
+            compact = isLandscape
+        ) {
+            val next = if (vm.settings.cameraPosition == CameraPosition.BACK) CameraPosition.FRONT else CameraPosition.BACK
+            vm.clearFocusPoint()
+            vm.updateSettings { it.copy(cameraPosition = next, torch = if (next == CameraPosition.FRONT) TorchSetting.OFF else it.torch) }
+            vm.playDialClickWithHaptic(view)
+        }
     }
 }
 
 @Composable
-private fun RoundDeckButton(icon: String, caption: String, accent: Color, compact: Boolean, onClick: () -> Unit) {
+private fun DeckActionButton(
+    icon: String,
+    caption: String,
+    accent: Color,
+    active: Boolean,
+    compact: Boolean,
+    onClick: () -> Unit
+) {
     val p = LocalRetroPalette.current
-    val size = if (compact) 34.dp else 38.dp
-    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable { onClick() }) {
+    val sz = if (compact) 32.dp else 36.dp
+    Column(
+        Modifier.clickable { onClick() }.widthIn(min = if (compact) 38.dp else 44.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
         Box(
             Modifier
-                .size(size)
+                .size(sz)
                 .clip(CircleShape)
-                .background(Brush.linearGradient(listOf(colorOf(0x3A3C40), colorOf(0x17181A))))
-                .border(1.5.dp, accent.copy(alpha = 0.75f), CircleShape),
+                .background(
+                    if (active) Brush.linearGradient(listOf(p.amber, p.amber.copy(alpha = 0.72f)))
+                    else Brush.linearGradient(listOf(colorOf(0x4C4F53), colorOf(0x161719)))
+                )
+                .border(1.5.dp, accent.copy(alpha = 0.85f), CircleShape),
             contentAlignment = Alignment.Center
         ) {
-            Text(icon, color = p.paperWhite, fontSize = if (compact) 12.sp else 14.sp, fontWeight = FontWeight.Bold)
+            Text(icon, color = if (active) p.bodyBlack else p.paperWhite, fontSize = if (compact) 11.sp else 13.sp, fontWeight = FontWeight.Black)
         }
-        Text(caption, color = p.textDim, fontSize = 6.5.sp, fontWeight = FontWeight.Bold, fontFamily = mono, maxLines = 1)
+        Text(caption, color = p.textDim, fontSize = 6.sp, fontWeight = FontWeight.Bold, fontFamily = mono, maxLines = 1)
     }
 }
 
 @Composable
-private fun ShutterButton(vm: CameraViewModel, view: View) {
+private fun ShutterButton(vm: CameraViewModel, view: View, size: Dp = 92.dp) {
     val p = LocalRetroPalette.current
     val settings = vm.settings
     val isVideoMode = settings.captureMode == CaptureMode.VIDEO
@@ -574,43 +656,123 @@ private fun ShutterButton(vm: CameraViewModel, view: View) {
 
     Canvas(
         Modifier
-            .size(78.dp)
+            .size(size)
             .clickable { vm.shutterTapped(view) }
     ) {
-        val c = Offset(size.width / 2f, size.height / 2f)
+        val c = Offset(this.size.width / 2f, this.size.height / 2f)
+        val R = this.size.width / 2f
         val silver = Brush.linearGradient(
             listOf(colorOf(0xEDEDE8), colorOf(0x8B8B86), colorOf(0xD5D5D0)),
-            start = Offset(0f, 0f), end = Offset(size.width, size.height)
+            start = Offset(0f, 0f), end = Offset(this.size.width, this.size.height)
         )
         val dark = Brush.verticalGradient(listOf(colorOf(0x2C2D30), colorOf(0x0A0A0B)))
         val innerSilver = Brush.linearGradient(
             listOf(colorOf(0xF4F4EF), colorOf(0x9C9C97), colorOf(0xD8D8D2)),
-            start = Offset(0f, 0f), end = Offset(size.width, size.height)
+            start = Offset(0f, 0f), end = Offset(this.size.width, this.size.height)
         )
-        drawCircle(silver, size.width * 0.5f, c)
-        if (p.theme.usesRedRingAccent) {
-            drawCircle(p.amber, size.width * 0.474f, c, style = Stroke(3.dp.toPx()))
+        val gold = Brush.linearGradient(
+            listOf(colorOf(0xF0DFAE), colorOf(0xA58E55), colorOf(0xDCC890)),
+            start = Offset(0f, 0f), end = Offset(this.size.width, this.size.height)
+        )
+        val gunmetal = Brush.linearGradient(
+            listOf(colorOf(0x707473), colorOf(0x242625), colorOf(0x4E5150)),
+            start = Offset(0f, 0f), end = Offset(this.size.width, this.size.height)
+        )
+
+        when (p.theme.shutterStyle) {
+            ShutterStyle.POLAROID_RED -> {
+                drawCircle(colorOf(0xEDE7DA), R, c)
+                drawKnurledRing(c, R, Color.Black.copy(alpha = 0.18f))
+                drawCircle(colorOf(0xD93B2B), R * 0.88f, c)
+                drawCircle(Color.White.copy(alpha = 0.55f), R * 0.88f, c, style = Stroke(2.dp.toPx()))
+                drawCircle(Color.White.copy(alpha = 0.9f), R * 0.40f, c, style = Stroke(3.dp.toPx()))
+                drawCircle(colorOf(0x8F1F14), R * 0.17f, c)
+            }
+            ShutterStyle.NIKON_BLACK_DOME -> {
+                drawCircle(gunmetal, R, c)
+                drawKnurledRing(c, R, Color.Black.copy(alpha = 0.45f))
+                drawCircle(dark, R * 0.80f, c)
+                drawCircle(p.amber.copy(alpha = 0.9f), R * 0.80f, c, style = Stroke(2.5.dp.toPx()))
+                drawCircle(innerSilver, R * 0.60f, c)
+                drawCircle(colorOf(0x1B1C1E), R * 0.32f, c)
+                drawCircle(p.amber, R * 0.32f, c, style = Stroke(2.dp.toPx()))
+            }
+            ShutterStyle.CONTAX_GOLD -> {
+                drawCircle(gold, R, c)
+                drawKnurledRing(c, R, colorOf(0x6E5C2E).copy(alpha = 0.55f))
+                drawCircle(colorOf(0x2A2013), R * 0.82f, c)
+                drawCircle(gold, R * 0.66f, c)
+                drawCircle(colorOf(0x5E1B1E), R * 0.30f, c)
+                drawCircle(colorOf(0xF0DFAE).copy(alpha = 0.8f), R * 0.30f, c, style = Stroke(2.dp.toPx()))
+            }
+            ShutterStyle.HASSELBLAD_CHROME -> {
+                drawCircle(silver, R, c)
+                drawKnurledRing(c, R, Color.Black.copy(alpha = 0.25f))
+                drawCircle(colorOf(0x1E1F20), R * 0.82f, c)
+                drawCircle(gunmetal, R * 0.66f, c)
+                drawCircle(colorOf(0x0F1011), R * 0.28f, c)
+                drawCircle(p.amber.copy(alpha = 0.85f), R * 0.28f, c, style = Stroke(2.5.dp.toPx()))
+            }
+            else -> {
+                drawCircle(silver, R, c)
+                drawKnurledRing(c, R, Color.Black.copy(alpha = 0.22f))
+                if (p.theme.usesRedRingAccent) {
+                    drawCircle(p.amber, R * 0.93f, c, style = Stroke(3.dp.toPx()))
+                }
+                drawCircle(dark, R * 0.82f, c)
+                drawCircle(innerSilver, R * 0.68f, c)
+                val dotColor = when (p.theme.shutterStyle) {
+                    ShutterStyle.CANON_RED_RING -> colorOf(0xE0281E)
+                    ShutterStyle.FUJI_EMERALD -> colorOf(0x27D18F)
+                    ShutterStyle.KODAK_GOLD -> colorOf(0xFFC928)
+                    ShutterStyle.CCD_BLUE -> colorOf(0x5BC8FF)
+                    else -> p.leicaRed
+                }
+                drawCircle(dotColor.copy(alpha = 0.92f), R * 0.20f, c, style = Stroke(2.5.dp.toPx()))
+                drawCircle(dotColor, R * 0.11f, c)
+            }
         }
-        drawCircle(dark, size.width * 0.423f, c)
-        drawCircle(innerSilver, size.width * 0.346f, c)
+
         if (isVideoMode) {
             val red = colorOf(0xFF3B30)
-            drawCircle(red.copy(alpha = 0.9f), size.width * 0.218f, c, style = Stroke(2.5.dp.toPx()))
+            drawCircle(red.copy(alpha = 0.9f), R * 0.30f, c, style = Stroke(2.5.dp.toPx()))
             if (isRecording) {
-                drawRoundRect(red, topLeft = Offset(c.x - 11.dp.toPx(), c.y - 11.dp.toPx()), size = Size(22.dp.toPx(), 22.dp.toPx()), cornerRadius = androidx.compose.ui.geometry.CornerRadius(5.dp.toPx()))
+                drawRoundRect(
+                    red,
+                    topLeft = Offset(c.x - 12.dp.toPx(), c.y - 12.dp.toPx()),
+                    size = Size(24.dp.toPx(), 24.dp.toPx()),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(5.dp.toPx())
+                )
             } else {
-                drawCircle(red, size.width * 0.141f, c)
+                drawCircle(red, R * 0.18f, c)
             }
-        } else {
-            drawCircle(p.leicaRed.copy(alpha = 0.9f), size.width * 0.192f, c, style = Stroke(2.5.dp.toPx()))
-            if (counting) {
-                drawCircle(p.amber, size.width * 0.192f, c, style = Stroke(2.5.dp.toPx()))
-            }
-            drawCircle(p.leicaRed, 4.dp.toPx(), Offset(c.x + size.width * 0.30f, c.y - size.width * 0.30f))
+        }
+        if (counting) {
+            drawCircle(p.amber, R * 0.66f, c, style = Stroke(3.dp.toPx()))
         }
         if (busy) {
-            drawArc(p.bodyBlack, 0f, 270f, false, topLeft = Offset(c.x - 12.dp.toPx(), c.y - 12.dp.toPx()), size = Size(24.dp.toPx(), 24.dp.toPx()), style = Stroke(2.5.dp.toPx()))
+            drawArc(
+                p.bodyBlack, 0f, 270f, false,
+                topLeft = Offset(c.x - 14.dp.toPx(), c.y - 14.dp.toPx()),
+                size = Size(28.dp.toPx(), 28.dp.toPx()),
+                style = Stroke(2.5.dp.toPx())
+            )
         }
+    }
+}
+
+private fun DrawScope.drawKnurledRing(c: Offset, R: Float, color: Color, teeth: Int = 48) {
+    for (i in 0 until teeth) {
+        val a = (i * 360f / teeth) * (Math.PI.toFloat() / 180f)
+        val r1 = R * 0.90f
+        val r2 = R * 0.995f
+        drawLine(
+            color,
+            Offset(c.x + cos(a) * r1, c.y + sin(a) * r1),
+            Offset(c.x + cos(a) * r2, c.y + sin(a) * r2),
+            1.5.dp.toPx(),
+            cap = StrokeCap.Round
+        )
     }
 }
 

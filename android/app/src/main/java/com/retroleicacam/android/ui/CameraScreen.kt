@@ -75,12 +75,12 @@ fun CameraScreen(vm: CameraViewModel) {
     }
 
     CompositionLocalProvider(LocalRetroPalette provides palette) {
-        Box(Modifier.fillMaxSize().background(palette.bodyBlack)) {
+        Box(Modifier.fillMaxSize().background(palette.bodyBlack).brandSkin(palette)) {
             if (hasCameraPermission) {
                 CameraContent(vm)
             } else {
                 Column(
-                    Modifier.fillMaxSize().systemBarsPadding(),
+                    Modifier.fillMaxSize().systemBarsPadding().background(colorOf(0x0C0D0F)),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
@@ -173,7 +173,7 @@ private fun CameraContent(vm: CameraViewModel) {
         onDispose { vm.detachController() }
     }
 
-    BoxWithConstraints(Modifier.fillMaxSize().background(vm.palette.bodyBlack).systemBarsPadding()) {
+    BoxWithConstraints(Modifier.fillMaxSize().background(vm.palette.bodyBlack).brandSkin(vm.palette).systemBarsPadding()) {
         val isLandscape = maxWidth > maxHeight
         if (isLandscape) {
             Row(
@@ -181,7 +181,7 @@ private fun CameraContent(vm: CameraViewModel) {
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    DslrTopLcdBar(vm, Modifier.fillMaxWidth().height(50.dp))
+                    DslrTopLcdBar(vm, Modifier.fillMaxWidth().height(62.dp), compact = true)
                     ViewfinderContainer(vm, previewView, isLandscape = true, modifier = Modifier.fillMaxWidth().weight(1f))
                 }
                 ControlDeck(vm, isLandscape = true, modifier = Modifier.width(252.dp).fillMaxHeight())
@@ -191,9 +191,9 @@ private fun CameraContent(vm: CameraViewModel) {
                 Modifier.fillMaxSize().padding(horizontal = 6.dp, vertical = 3.dp),
                 verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
-                DslrTopLcdBar(vm, Modifier.fillMaxWidth().height(58.dp))
+                DslrTopLcdBar(vm, Modifier.fillMaxWidth().height(86.dp))
                 ViewfinderContainer(vm, previewView, isLandscape = false, modifier = Modifier.fillMaxWidth().weight(1f))
-                ControlDeck(vm, isLandscape = false, modifier = Modifier.fillMaxWidth().height(386.dp))
+                ControlDeck(vm, isLandscape = false, modifier = Modifier.fillMaxWidth().height(378.dp))
             }
         }
     }

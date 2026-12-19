@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -56,13 +57,16 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.camera.view.PreviewView
 import com.retroleicacam.android.core.ApertureBlur
 import com.retroleicacam.android.core.BodyMode
+import com.retroleicacam.android.core.CameraBrandTheme
 import com.retroleicacam.android.core.CameraPosition
 import com.retroleicacam.android.core.CamcorderOverlayFormatter
 import com.retroleicacam.android.core.CamcorderTimecode
 import com.retroleicacam.android.core.CaptureMode
 import com.retroleicacam.android.core.DateStampFormatter
+import com.retroleicacam.android.core.ExposureControlMode
 import com.retroleicacam.android.core.ExposureDial
 import com.retroleicacam.android.core.FakeExposureMeter
+import com.retroleicacam.android.core.FlashMode
 import com.retroleicacam.android.core.LeicaFocalLength
 import com.retroleicacam.android.core.LeicaFrameMetadataFactory
 import com.retroleicacam.android.core.LevelMath
@@ -70,6 +74,7 @@ import com.retroleicacam.android.core.LuminanceHistogram
 import com.retroleicacam.android.core.OpticalZoomLevel
 import com.retroleicacam.android.core.ProGuideScene
 import com.retroleicacam.android.core.RetroSettings
+import com.retroleicacam.android.core.ShutterTimer
 import kotlinx.coroutines.delay
 import java.util.Date
 import kotlin.math.max
@@ -81,201 +86,241 @@ import kotlin.math.min
 @Composable
 fun DslrTopLcdBar(
     vm: CameraViewModel,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    compact: Boolean = false
 ) {
     val p = LocalRetroPalette.current
     val settings = vm.settings
     val readout = FakeExposureMeter.readout(settings, liveExposure = null, physicalApertureSupported = false)
-    val accent = if (settings.bodyMode == BodyMode.LEICA) p.leicaRed else p.amber
-    val now = rememberNow()
-    val calendar = DateStampFormatter.defaultCalendar()
+    val theme = p.theme
 
-    Box(
+    Row(
         modifier
-            .clip(RoundedCornerShape(5.dp))
-            .background(Brush.verticalGradient(listOf(p.lcdTop, p.lcdBottom)))
-            .border(1.dp, p.lcdBorder, RoundedCornerShape(5.dp))
-            .padding(horizontal = 9.dp, vertical = 4.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .brandSkin(p)
+            .border(1.dp, if (p.isLightPlate) colorOf(0x5A5E5C) else p.deckBorder, RoundedCornerShape(8.dp))
+            .padding(horizontal = 5.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
     ) {
-        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceEvenly) {
+        // 1) 브랜드 엠블럼 + 모델 배지 (LEICA M6 / CANON AE-1 / NIKON FM2 / HASSELBLAD 500C/M …)
+        Column(
+            Modifier.width(if (compact) 62.dp else 72.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            BrandEmblem(p, size = if (compact) 24.dp else 30.dp)
+            Spacer(Modifier.height(if (compact) 1.dp else 2.dp))
+            Text(
+                theme.modelBadge,
+                color = p.plateText,
+                fontSize = if (compact) 6.5.sp else 8.sp,
+                fontWeight = FontWeight.Black,
+                fontFamily = mono,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                lineHeight = if (compact) 7.5.sp else 9.sp
+            )
+            Text(
+                theme.plateSubtitle,
+                color = p.plateText.copy(alpha = 0.72f),
+                fontSize = if (compact) 4.8.sp else 5.5.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = mono,
+                letterSpacing = 0.4.sp,
+                maxLines = 1
+            )
+        }
+
+        // 2) 백라이트 LCD 화면 — 조리개 · 셔터 · ISO + EV 눈금바(-2..0..+2)
+        Column(
+            Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .clip(RoundedCornerShape(4.dp))
+                .background(Brush.verticalGradient(listOf(p.lcdTop, p.lcdBottom)))
+                .border(1.2.dp, p.lcdBorder, RoundedCornerShape(4.dp))
+                .padding(horizontal = 6.dp, vertical = if (compact) 2.dp else 3.dp),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            // Row 1: 큰 노출 정보 + 상태 아이콘
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(7.dp).clip(CircleShape).background(accent))
-                Spacer(Modifier.width(5.dp))
                 Text(
-                    p.theme.brandName,
-                    color = p.lcdBright,
-                    fontSize = 10.5.sp,
+                    readout.apertureText,
+                    color = p.lcdInk,
+                    fontSize = if (compact) 11.sp else 13.5.sp,
                     fontWeight = FontWeight.Black,
-                    fontFamily = mono,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    readout.filterText + if (settings.bodyMode == BodyMode.LEICA) " · ${readout.focalText}" else "",
-                    color = p.lcdAmber,
-                    fontSize = 9.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    fontFamily = mono,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
-                )
-                Spacer(Modifier.weight(1f))
-                if (settings.exposureMode == com.retroleicacam.android.core.ExposureControlMode.MANUAL) {
-                    Text(
-                        "M",
-                        color = p.bodyBlack,
-                        fontSize = 8.sp,
-                        fontWeight = FontWeight.Black,
-                        fontFamily = mono,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(2.dp))
-                            .background(p.lcdAmber)
-                            .padding(horizontal = 4.dp, vertical = 1.dp)
-                    )
-                    Spacer(Modifier.width(4.dp))
-                }
-                Text(
-                    settings.photoResolution.shortTitle,
-                    color = p.lcdDim,
-                    fontSize = 8.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = mono
-                )
-                Spacer(Modifier.width(5.dp))
-                Text(
-                    readout.evText,
-                    color = if (kotlin.math.abs(settings.exposureEV) > 0.001) p.lcdAmber else p.lcdDim,
-                    fontSize = 9.5.sp,
-                    fontWeight = FontWeight.Bold,
                     fontFamily = mono,
                     maxLines = 1
                 )
                 Spacer(Modifier.width(5.dp))
                 Text(
-                    if (settings.timer == com.retroleicacam.android.core.ShutterTimer.OFF) "⏱" else "⏱${settings.timer.lcdText}",
-                    color = if (settings.timer != com.retroleicacam.android.core.ShutterTimer.OFF) p.lcdAmber else p.lcdDim,
-                    fontSize = 8.5.sp,
+                    readout.shutterText,
+                    color = p.lcdInk,
+                    fontSize = if (compact) 11.sp else 13.5.sp,
+                    fontWeight = FontWeight.Black,
+                    fontFamily = mono,
+                    maxLines = 1
+                )
+                Spacer(Modifier.width(5.dp))
+                Text(
+                    readout.isoText,
+                    color = p.lcdAmber,
+                    fontSize = if (compact) 9.sp else 11.sp,
+                    fontWeight = FontWeight.Black,
+                    fontFamily = mono,
+                    maxLines = 1
+                )
+                Spacer(Modifier.weight(1f))
+                Text(
+                    (if (settings.timer == ShutterTimer.OFF) "⏱" else "⏱${settings.timer.lcdText}") +
+                        (if (settings.flashMode == FlashMode.AUTO) " ⚡A" else if (settings.flashMode == FlashMode.ON) " ⚡" else " ⚡✕") +
+                        (if (settings.isTorchActive) " 🔦" else "") +
+                        (if (settings.overlayStampEnabled) " ▣" else " ▢"),
+                    color = p.lcdDim,
+                    fontSize = if (compact) 6.5.sp else 7.5.sp,
                     fontWeight = FontWeight.Bold,
-                    fontFamily = mono
-                )
-                Spacer(Modifier.width(4.dp))
-                Text(
-                    if (settings.flashMode == com.retroleicacam.android.core.FlashMode.AUTO) "⚡A"
-                    else if (settings.flashMode == com.retroleicacam.android.core.FlashMode.ON) "⚡" else "⚡✕",
-                    color = if (settings.flashMode == com.retroleicacam.android.core.FlashMode.OFF) p.lcdDim else p.lcdAmber,
-                    fontSize = 8.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = mono
-                )
-                Spacer(Modifier.width(4.dp))
-                Text(
-                    if (settings.isTorchActive) "🔦" else "🔅",
-                    color = if (settings.isTorchActive) p.lcdAmber else p.lcdDim,
-                    fontSize = 8.5.sp
-                )
-                Spacer(Modifier.width(3.dp))
-                Text(
-                    if (settings.overlayStampEnabled) "▣" else "▢",
-                    color = if (settings.overlayStampEnabled) p.lcdAmber else p.lcdDim,
-                    fontSize = 8.5.sp
+                    fontFamily = mono,
+                    maxLines = 1
                 )
             }
 
+            // Row 2: EV 눈금바 + 필름/초점 + 모델 태그
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                EvScaleBar(
+                    ev = settings.exposureEV,
+                    p = p,
+                    modifier = Modifier.weight(1f).height(if (compact) 15.dp else 19.dp),
+                    labelSize = if (compact) 5.5.sp else 6.5.sp
+                )
+                Spacer(Modifier.width(5.dp))
                 Text(
-                    "${readout.shutterText}  ${readout.apertureText}  ${readout.isoText}",
-                    color = p.lcdBright,
-                    fontSize = 11.sp,
+                    readout.filterText + if (settings.bodyMode == BodyMode.LEICA) " · ${readout.focalText}" else "",
+                    color = p.lcdAmber,
+                    fontSize = if (compact) 6.5.sp else 7.5.sp,
                     fontWeight = FontWeight.Bold,
                     fontFamily = mono,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
+                    modifier = Modifier.widthIn(max = 78.dp)
                 )
-                Spacer(Modifier.weight(1f))
-                Text("▭ ${readout.ratioText}", color = p.lcdAmber, fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold, fontFamily = mono)
-                Spacer(Modifier.width(5.dp))
-                when (settings.bodyMode) {
-                    BodyMode.LEICA -> {
-                        LeicaFocalLength.entries.forEach { focal ->
-                            val selected = settings.focalLength == focal
-                            Text(
-                                "${focal.mm}",
-                                color = if (selected) p.bodyBlack else p.lcdDim,
-                                fontSize = 8.5.sp,
-                                fontWeight = if (selected) FontWeight.Black else FontWeight.Medium,
-                                fontFamily = mono,
-                                modifier = Modifier
-                                    .padding(horizontal = 1.dp)
-                                    .clip(RoundedCornerShape(2.dp))
-                                    .background(if (selected) p.lcdAmber else Color.Transparent)
-                                    .padding(horizontal = 3.dp, vertical = 1.dp)
-                            )
-                        }
-                    }
-                    BodyMode.CCD -> {
-                        Text(
-                            if (settings.ccdDateStampEnabled) "DATE ${DateStampFormatter.yearBadgeTitle(now, calendar)}" else "DATE OFF",
-                            color = if (settings.ccdDateStampEnabled) p.lcdAmber else p.lcdDim,
-                            fontSize = 8.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            fontFamily = mono
-                        )
-                    }
-                    else -> {
-                        if (p.theme.usesEmeraldFilmWindow) {
-                            Box(Modifier.size(width = 16.dp, height = 8.dp).clip(RoundedCornerShape(1.5.dp)).background(p.amber))
-                            Spacer(Modifier.width(4.dp))
-                        }
-                        Text(
-                            p.theme.shortBadge,
-                            color = p.lcdAmber,
-                            fontSize = 8.5.sp,
-                            fontWeight = FontWeight.Black,
-                            fontFamily = mono,
-                            maxLines = 1
-                        )
-                    }
-                }
-                Spacer(Modifier.width(5.dp))
-                // GUIDE / ? 버튼
-                Text(
-                    "GUIDE",
-                    color = if (vm.isGuideEnabled) p.bodyBlack else p.lcdBright,
-                    fontSize = 7.5.sp,
-                    fontWeight = FontWeight.Black,
-                    fontFamily = mono,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(3.dp))
-                        .background(if (vm.isGuideEnabled) p.amber else colorOf(0x2A2B2E))
-                        .border(0.8.dp, if (vm.isGuideEnabled) Color.Transparent else p.amber.copy(alpha = 0.6f), RoundedCornerShape(3.dp))
-                        .clickable { vm.isGuideEnabled = !vm.isGuideEnabled }
-                        .padding(horizontal = 4.dp, vertical = 3.dp)
-                )
-                Spacer(Modifier.width(3.dp))
+                Spacer(Modifier.width(4.dp))
                 Box(
                     Modifier
-                        .size(18.dp)
-                        .clip(RoundedCornerShape(3.dp))
-                        .background(colorOf(0x2A2B2E))
-                        .border(0.8.dp, p.amber.copy(alpha = 0.6f), RoundedCornerShape(3.dp))
-                        .clickable { vm.showCheatSheet = true },
-                    contentAlignment = Alignment.Center
+                        .clip(RoundedCornerShape(2.5.dp))
+                        .border(1.dp, p.lcdAmber, RoundedCornerShape(2.5.dp))
+                        .padding(horizontal = 3.dp, vertical = 0.5.dp)
                 ) {
-                    Text("?", color = p.lcdBright, fontSize = 10.sp, fontWeight = FontWeight.Black, fontFamily = mono)
+                    Text(
+                        theme.shortModel,
+                        color = p.lcdAmber,
+                        fontSize = if (compact) 6.5.sp else 7.5.sp,
+                        fontWeight = FontWeight.Black,
+                        fontFamily = mono,
+                        maxLines = 1
+                    )
                 }
             }
-        }
-        // 니콘 시그니처 옐로우 스트라이프
-        if (p.theme.usesYellowStripe) {
-            Column(Modifier.align(Alignment.TopCenter).padding(horizontal = 6.dp, vertical = 2.dp)) {
-                Box(Modifier.fillMaxWidth().height(2.5.dp).background(p.amber))
-                Spacer(Modifier.height(1.5.dp))
-                Box(Modifier.fillMaxWidth().height(1.2.dp).background(p.amber.copy(alpha = 0.55f)))
+
+            // Row 3: 수동 M · 비율 · 해상도 · EV 수치 · (라이카 초점거리 / CCD 날짜) · 배터리
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                if (settings.exposureMode == ExposureControlMode.MANUAL) {
+                    Text(
+                        "M",
+                        color = p.bodyBlack,
+                        fontSize = if (compact) 6.5.sp else 7.5.sp,
+                        fontWeight = FontWeight.Black,
+                        fontFamily = mono,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(p.lcdAmber)
+                            .padding(horizontal = 3.dp, vertical = 0.5.dp)
+                    )
+                    Spacer(Modifier.width(4.dp))
+                }
+                Text(
+                    "▭ ${readout.ratioText} · ${settings.photoResolution.shortTitle} · ${readout.evText}",
+                    color = p.lcdDim,
+                    fontSize = if (compact) 6.5.sp else 7.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = mono,
+                    maxLines = 1
+                )
+                if (settings.bodyMode == BodyMode.LEICA) {
+                    Spacer(Modifier.width(5.dp))
+                    LeicaFocalLength.entries.forEach { focal ->
+                        val selected = settings.focalLength == focal
+                        Text(
+                            "${focal.mm}",
+                            color = if (selected) p.bodyBlack else p.lcdDim,
+                            fontSize = if (compact) 6.sp else 6.5.sp,
+                            fontWeight = if (selected) FontWeight.Black else FontWeight.Medium,
+                            fontFamily = mono,
+                            modifier = Modifier
+                                .padding(horizontal = 0.5.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(if (selected) p.lcdAmber else Color.Transparent)
+                                .clickable { vm.updateSettings { it.copy(focalLength = focal) } }
+                                .padding(horizontal = 2.5.dp, vertical = 0.5.dp)
+                        )
+                    }
+                } else if (settings.bodyMode == BodyMode.CCD) {
+                    Spacer(Modifier.width(5.dp))
+                    Text(
+                        if (settings.ccdDateStampEnabled) "DATE" else "DATE OFF",
+                        color = if (settings.ccdDateStampEnabled) p.lcdAmber else p.lcdDim,
+                        fontSize = if (compact) 6.sp else 6.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = mono
+                    )
+                } else if (theme.usesEmeraldFilmWindow) {
+                    Spacer(Modifier.width(5.dp))
+                    Box(Modifier.size(width = 12.dp, height = 6.dp).clip(RoundedCornerShape(1.5.dp)).background(p.amber))
+                }
+                Spacer(Modifier.weight(1f))
+                // 배터리 게이지
+                Text(
+                    "▮▮▮",
+                    color = p.lcdInk.copy(alpha = 0.85f),
+                    fontSize = if (compact) 6.sp else 7.sp,
+                    fontWeight = FontWeight.Black,
+                    fontFamily = mono,
+                    letterSpacing = (-1).sp,
+                    maxLines = 1
+                )
             }
+        }
+
+        // 3) 우측 연직 스트립: 플래시 · 비율 · 모델/녹화 상태
+        Column(
+            Modifier.width(if (compact) 30.dp else 35.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                if (settings.flashMode == FlashMode.AUTO) "⚡A" else if (settings.flashMode == FlashMode.ON) "⚡" else "⚡✕",
+                color = if (settings.flashMode == FlashMode.OFF) p.plateText.copy(alpha = 0.55f) else p.plateText,
+                fontSize = if (compact) 8.sp else 9.sp,
+                fontWeight = FontWeight.Black,
+                fontFamily = mono,
+                maxLines = 1
+            )
+            Text(
+                "▭ ${readout.ratioText}",
+                color = p.plateText.copy(alpha = 0.88f),
+                fontSize = if (compact) 6.5.sp else 7.5.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = mono,
+                maxLines = 1
+            )
+            Text(
+                if (vm.isRecording) "● REC" else p.theme.shortModel,
+                color = if (vm.isRecording) colorOf(0xFF3B30) else p.plateText.copy(alpha = 0.85f),
+                fontSize = if (compact) 5.5.sp else 6.sp,
+                fontWeight = FontWeight.Black,
+                fontFamily = mono,
+                maxLines = 1
+            )
         }
     }
 }
@@ -310,7 +355,7 @@ fun ViewfinderContainer(
             .fillMaxWidth()
             .background(colorOf(0x070708))
             .clip(RoundedCornerShape(6.dp))
-            .border(1.dp, colorOf(0x25262A), RoundedCornerShape(6.dp))
+            .border(1.5.dp, Brush.verticalGradient(listOf(p.plateTop, p.plateBottom)), RoundedCornerShape(6.dp))
     ) {
         val cw = maxWidth
         val ch = maxHeight
@@ -329,7 +374,7 @@ fun ViewfinderContainer(
                 .size(fittedW, fittedH)
                 .align(Alignment.Center)
                 .clip(RoundedCornerShape(3.dp))
-                .border(1.5.dp, colorOf(0x2B2C30), RoundedCornerShape(3.dp))
+                .border(1.5.dp, if (p.isLightPlate) colorOf(0x1B1C1E) else colorOf(0x2B2C30), RoundedCornerShape(3.dp))
                 .pointerInput(Unit) {
                     detectTapGestures { offset ->
                         vm.tapToFocus(offset.x / size.width, offset.y / size.height)
@@ -370,6 +415,10 @@ fun ViewfinderContainer(
             if (vm.isGuideEnabled) ProGuideCompositionOverlay(vm.guideScene)
             if (settings.bodyMode == BodyMode.LEICA && settings.leicaFrameLinesEnabled) FrameLineOverlay(settings.focalLength)
             if (p.theme.usesWaistLevelSquareFinder) WaistLevelFinderOverlay()
+            // 브랜드별 뷰파인더 프레임 가이드 (라이카 측거창 · 캐논 AE-1 조리개 LED 스케일 · 니콘 스플릿 · 후지/코닥/콘탁스 코너 · 폴라로이드 1:1)
+            if (p.theme.finderGuide != com.retroleicacam.android.core.FinderGuide.HASSELBLAD_WAIST_LEVEL) {
+                BrandFinderOverlay(p, settings)
+            }
 
             // 중앙 AF 측거점
             Canvas(Modifier.fillMaxSize()) {
@@ -427,7 +476,7 @@ fun ViewfinderContainer(
                         Box(Modifier.size(5.dp).clip(CircleShape).background(if (settings.bodyMode == BodyMode.LEICA) p.leicaRed else p.amber))
                         Spacer(Modifier.width(4.dp))
                         Text(
-                            "${p.theme.shortBadge} · ${settings.activePresetTitle}" +
+                            "${p.theme.modelBadge} · ${settings.activePresetTitle}" +
                                 if (settings.bodyMode == BodyMode.LEICA) " ${settings.zoomLevel.focalLabel}" else "",
                             color = p.lcdBright.copy(alpha = 0.92f), fontSize = 8.sp, fontWeight = FontWeight.Bold, fontFamily = mono, maxLines = 1
                         )

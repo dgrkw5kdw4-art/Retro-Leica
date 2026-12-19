@@ -42,6 +42,11 @@ struct RetroPalette: Equatable {
     let paperWhite: Color
     let textDim: Color
     let isLightLCD: Bool
+    let lcdInk: Color
+    let plateTop: Color
+    let plateBottom: Color
+    let plateText: Color
+    let isLightPlate: Bool
 
     init(theme: CameraBrandTheme) {
         self.theme = theme
@@ -53,7 +58,7 @@ struct RetroPalette: Equatable {
         lcdTop = Color(hex: theme.lcdTopHex)
         lcdBottom = Color(hex: theme.lcdBottomHex)
         lcdBorder = Color(hex: theme.lcdBorderHex)
-        lcdBright = Color(hex: theme.lcdPrimaryHex)
+        lcdBright = theme.isLightLCDPanel ? Color(hex: theme.textPrimaryHex) : Color(hex: theme.lcdPrimaryHex)
         lcdAmber = Color(hex: theme.lcdAccentHex)
         lcdDim = Color(hex: theme.lcdDimHex)
         leicaRed = Color(hex: theme.pointHex)
@@ -61,6 +66,11 @@ struct RetroPalette: Equatable {
         paperWhite = Color(hex: theme.textPrimaryHex)
         textDim = Color(hex: theme.textDimHex)
         isLightLCD = theme.isLightLCDPanel
+        lcdInk = Color(hex: theme.lcdPrimaryHex)
+        plateTop = Color(hex: theme.plateTopHex)
+        plateBottom = Color(hex: theme.plateBottomHex)
+        plateText = Color(hex: theme.plateTextHex)
+        isLightPlate = theme.isLightPlate
     }
 }
 
@@ -164,7 +174,7 @@ struct ContentView: View {
                 level.stop()
             }
         }
-        .background(palette.bodyBlack.ignoresSafeArea())
+        .background(BrandSkinBackground(palette: palette).ignoresSafeArea())
         .preferredColorScheme(.dark)
         .statusBarHidden(true)
         .sheet(isPresented: $showGallery) {
@@ -197,8 +207,8 @@ struct ContentView: View {
 
     // 세로: 상단 LCD 바 → 광학 뷰파인더 → 하단 물리 다이얼 컨트롤 데크
     private func portraitLayout(size: CGSize) -> some View {
-        let lcdHeight: CGFloat = 56
-        let deckHeight: CGFloat = 372
+        let lcdHeight: CGFloat = 78
+        let deckHeight: CGFloat = 392
         let viewfinderHeight = max(170, size.height - lcdHeight - deckHeight - 24)
         return VStack(spacing: 6) {
             DslrTopLCDBarView(camera: camera, isGuideEnabled: $isGuideEnabled, showCheatSheet: $showCheatSheet)
@@ -222,7 +232,7 @@ struct ContentView: View {
     // 가로: 좌측(상단 LCD + 뷰파인더) / 우측 세로 컨트롤 데크 (실제 카메라를 가로로 쥔 느낌)
     private func landscapeLayout(size: CGSize) -> some View {
         let deckWidth: CGFloat = 252
-        let lcdHeight: CGFloat = 50
+        let lcdHeight: CGFloat = 68
         let leftWidth = max(200, size.width - deckWidth - 24)
         let viewfinderHeight = max(140, size.height - lcdHeight - 14)
         return HStack(spacing: 8) {
@@ -264,7 +274,25 @@ struct DslrTopLCDBarView: View {
         )
         let accent = settings.bodyMode == .leica ? palette.leicaRed : palette.amber
 
-        VStack(alignment: .leading, spacing: 3) {
+        HStack(spacing: 6) {
+            // 브랜드 엠블럼 + 모델 배지 (LEICA M6 · CANON AE-1 · NIKON FM2 …)
+            VStack(spacing: 2) {
+                BrandEmblemView(palette: palette, size: 30)
+                Text(palette.theme.modelBadge)
+                    .font(.system(size: 8, weight: .black, design: .monospaced))
+                    .foregroundColor(palette.plateText)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.7)
+                Text(palette.theme.plateSubtitle)
+                    .font(.system(size: 5.5, weight: .bold, design: .monospaced))
+                    .tracking(0.4)
+                    .foregroundColor(palette.plateText.opacity(0.72))
+                    .lineLimit(1)
+            }
+            .frame(width: 70)
+
+            VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 7) {
                 HStack(spacing: 5) {
                     Circle()
@@ -272,7 +300,7 @@ struct DslrTopLCDBarView: View {
                         .frame(width: 7, height: 7)
                     Text(palette.theme.brandName)
                         .font(.system(size: 11.5, weight: .heavy, design: .monospaced))
-                        .foregroundColor(palette.lcdBright)
+                        .foregroundColor(palette.lcdInk)
                         .lineLimit(1)
                         .minimumScaleFactor(0.65)
                 }
@@ -331,7 +359,7 @@ struct DslrTopLCDBarView: View {
                     Text(readout.isoText)
                 }
                 .font(.system(size: 12, weight: .bold, design: .monospaced))
-                .foregroundColor(palette.lcdBright)
+                .foregroundColor(palette.lcdInk)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
 
@@ -383,7 +411,7 @@ struct DslrTopLCDBarView: View {
                         Text("GUIDE")
                             .font(.system(size: 8.5, weight: .black, design: .monospaced))
                             .tracking(0.3)
-                            .foregroundColor(isGuideEnabled ? palette.bodyBlack : palette.lcdBright)
+                            .foregroundColor(isGuideEnabled ? palette.bodyBlack : palette.paperWhite)
                             .padding(.horizontal, 5)
                             .padding(.vertical, 3)
                             .background(
@@ -403,7 +431,7 @@ struct DslrTopLCDBarView: View {
                     } label: {
                         Text("?")
                             .font(.system(size: 10, weight: .black, design: .monospaced))
-                            .foregroundColor(palette.lcdBright)
+                            .foregroundColor(palette.paperWhite)
                             .frame(width: 18, height: 18)
                             .background(RoundedRectangle(cornerRadius: 3).fill(Color(hex: 0x2A2B2E)))
                             .overlay(
@@ -415,39 +443,67 @@ struct DslrTopLCDBarView: View {
                     .accessibilityLabel("초보자 치트시트")
                 }
             }
+                // EV 노출계 눈금 바 (-2 .. 0 .. +2)
+                EVScaleBarView(ev: settings.exposureEV)
+                    .frame(height: 17)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 4)
+                    .fill(
+                        LinearGradient(
+                            colors: [palette.lcdTop, palette.lcdBottom],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 4)
+                    .stroke(palette.lcdBorder, lineWidth: 1.2)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 3)
+                    .stroke(palette.lcdAmber.opacity(0.14), lineWidth: 0.6)
+                    .padding(2.5)
+            )
+            .overlay(alignment: .top) {
+                if palette.theme.usesYellowStripe {
+                    VStack(spacing: 1.5) {
+                        Rectangle().fill(palette.amber).frame(height: 2.5)
+                        Rectangle().fill(palette.amber.opacity(0.55)).frame(height: 1.2)
+                    }
+                    .padding(.horizontal, 6)
+                    .padding(.top, 2)
+                    .allowsHitTesting(false)
+                }
+            }
         }
-        .padding(.horizontal, 11)
-        .padding(.vertical, 6)
+        .padding(.horizontal, 5)
+        .padding(.vertical, 4)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .background(
-            RoundedRectangle(cornerRadius: 5)
+            RoundedRectangle(cornerRadius: 8)
                 .fill(
                     LinearGradient(
-                        colors: [palette.lcdTop, palette.lcdBottom],
+                        colors: [palette.plateTop, palette.plateBottom],
                         startPoint: .top,
                         endPoint: .bottom
                     )
                 )
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 5)
-                .stroke(palette.lcdBorder, lineWidth: 1)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 3)
-                .stroke(palette.lcdAmber.opacity(0.14), lineWidth: 0.6)
-                .padding(2.5)
+            RoundedRectangle(cornerRadius: 8)
+                .stroke(palette.deckBorder, lineWidth: 1)
         )
         .overlay(alignment: .top) {
-            if palette.theme.usesYellowStripe {
-                VStack(spacing: 1.5) {
-                    Rectangle().fill(palette.amber).frame(height: 2.5)
-                    Rectangle().fill(palette.amber.opacity(0.55)).frame(height: 1.2)
-                }
-                .padding(.horizontal, 6)
-                .padding(.top, 2)
+            BrandStripeStripView(stripe: palette.theme.stripeStyle, height: palette.theme.stripeStyle == .polaroidRainbow ? 10 : 3)
+                .clipShape(RoundedRectangle(cornerRadius: 2))
+                .padding(.horizontal, 10)
+                .padding(.top, 1)
                 .allowsHitTesting(false)
-            }
         }
     }
 
@@ -506,6 +562,9 @@ struct ViewfinderContainer: View {
                             }
                             if settings.bodyMode == .leica && settings.leicaFrameLinesEnabled {
                                 FrameLineOverlayView(focalLength: settings.focalLength)
+                            }
+                            if palette.theme.finderGuide != .hasselbladWaistLevel {
+                                BrandFinderGuideView(settings: settings)
                             }
                             if settings.leicaHorizonEnabled {
                                 VStack {
@@ -1221,10 +1280,13 @@ struct ControlDeckView: View {
     @Binding var showFilmRoll: Bool
     let isLandscape: Bool
     @State private var showQuickMenu = false
+    @State private var showPhotoBooth = false
 
     var body: some View {
         ZStack {
-            VStack(spacing: isLandscape ? 7 : 9) {
+            VStack(spacing: isLandscape ? 6 : 7) {
+                // 0) 브랜드 모델 플레이트 (LEICA M6 · CANON AE-1 · NIKON FM2 …) + 시그니처 스트라이프
+                BrandDeckHeaderView()
                 // 1) 바디 모드 스위치 + Q 버튼
                 HStack(spacing: 8) {
                     BodyModeSwitchView(
@@ -1285,6 +1347,9 @@ struct ControlDeckView: View {
                 // 3) 모드/필름 프리셋 휠
                 PresetWheelView(settings: $camera.settings)
 
+                // 3.5) 빠른 전환: 4컷 포토부스 · 캠코더(PHOTO/VIDEO)
+                DeckQuickActionRow(camera: camera) { showPhotoBooth = true }
+
                 // 4) 썸네일(필름 롤) / 대형 메탈 셔터 / 갤러리·전후면
                 ShutterRowView(camera: camera, showGallery: $showGallery, showFilmRoll: $showFilmRoll, isLandscape: isLandscape)
             }
@@ -1304,36 +1369,18 @@ struct ControlDeckView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(
-                    LinearGradient(
-                        colors: [palette.deckTop, palette.deckBottom],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                )
+            BrandSkinBackground(palette: palette)
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: 14, style: .continuous)
                         .stroke(palette.deckBorder, lineWidth: 1)
                 )
-                .overlay(alignment: .top) {
-                    if palette.theme.usesChromeBezel {
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .fill(
-                                LinearGradient(
-                                    colors: [Color.white.opacity(0.22), Color.clear],
-                                    startPoint: .top,
-                                    endPoint: .center
-                                )
-                            )
-                            .frame(height: 26)
-                            .padding(.horizontal, 8)
-                            .padding(.top, 2)
-                            .allowsHitTesting(false)
-                    }
-                }
                 .shadow(color: .black.opacity(0.55), radius: 8, x: 0, y: 3)
         )
+        .sheet(isPresented: $showPhotoBooth) {
+            PhotoBoothSheet(camera: camera, preselectedImage: nil, preselectedLook: nil)
+                .environment(\.retroPalette, palette)
+        }
     }
 }
 
@@ -1716,6 +1763,41 @@ struct ShutterButton: View {
                     Circle()
                         .stroke(palette.amber, lineWidth: 3)
                         .frame(width: 74, height: 74)
+                }
+
+                // 브랜드별 셔터 버튼 스타일 (v2 브랜드 스킨: 폴라로이드 레드 · 니콘 블랙 돔 · 콘탁스 골드 · 하셀블라드 크롬)
+                switch palette.theme.shutterStyle {
+                case .polaroidRed:
+                    Circle().fill(Color(hex: 0xD93B2B)).frame(width: 70, height: 70)
+                    Circle().stroke(Color.white.opacity(0.55), lineWidth: 2).frame(width: 68, height: 68)
+                    Circle().stroke(Color.white.opacity(0.9), lineWidth: 3).frame(width: 32, height: 32)
+                    Circle().fill(Color(hex: 0x8F1F14)).frame(width: 13, height: 13)
+                case .nikonBlackDome:
+                    Circle()
+                        .fill(LinearGradient(colors: [Color(hex: 0x5A5C5B), Color(hex: 0x1E1F1E), Color(hex: 0x444645)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                        .frame(width: 66, height: 66)
+                    Circle().stroke(Color(hex: 0xFFD400), lineWidth: 2.5).frame(width: 44, height: 44)
+                    Circle().fill(Color(hex: 0x1B1C1E)).frame(width: 20, height: 20)
+                case .contaxGold:
+                    Circle()
+                        .fill(LinearGradient(colors: [Color(hex: 0xF0DFAE), Color(hex: 0xA58E55), Color(hex: 0xDCC890)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                        .frame(width: 66, height: 66)
+                    Circle().fill(Color(hex: 0x5E1B1E)).frame(width: 20, height: 20)
+                case .hasselbladChrome:
+                    Circle().fill(Color(hex: 0x1E1F20)).frame(width: 66, height: 66)
+                    Circle()
+                        .fill(LinearGradient(colors: [Color(hex: 0x707473), Color(hex: 0x242625)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                        .frame(width: 54, height: 54)
+                    Circle().fill(Color(hex: 0x0F1011)).frame(width: 22, height: 22)
+                case .fujiEmerald, .kodakGold, .ccdBlue:
+                    Circle()
+                        .stroke(
+                            palette.theme.shutterStyle == .fujiEmerald ? Color(hex: 0x27D18F) : (palette.theme.shutterStyle == .kodakGold ? Color(hex: 0xFFC928) : Color(hex: 0x5BC8FF)),
+                            lineWidth: 3
+                        )
+                        .frame(width: 44, height: 44)
+                default:
+                    EmptyView()
                 }
 
                 Circle()
@@ -2757,6 +2839,386 @@ struct ProGuideCheatSheetView: View {
 }
 
 #if DEBUG
+// MARK: - Brand Skin Views (v2 DSLR brand skin)
+
+/// 브랜드별 바디 스킨 배경 — 가죽 페블 패턴 · 브러시드 메탈 · 시그니처 스트라이프
+struct BrandSkinBackground: View {
+    let palette: RetroPalette
+
+    var body: some View {
+        let skin = palette.theme.bodySkin
+        ZStack(alignment: .top) {
+            LinearGradient(colors: skinColors(skin), startPoint: .top, endPoint: .bottom)
+            if skin.usesLeatherTexture {
+                Canvas { context, size in
+                    let step: CGFloat = 7
+                    let r: CGFloat = 1.4
+                    var row = 0
+                    var y: CGFloat = step * 0.5
+                    while y < size.height + step {
+                        var x: CGFloat = row % 2 == 0 ? step * 0.5 : step
+                        while x < size.width + step {
+                            let hiRect = CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2)
+                            context.fill(Path(ellipseIn: hiRect), with: .color(Color.white.opacity(0.055)))
+                            let loRect = CGRect(x: x + step * 0.5 - r, y: y + step * 0.5 - r, width: r * 2, height: r * 2)
+                            context.fill(Path(ellipseIn: loRect), with: .color(Color.black.opacity(0.36)))
+                            x += step
+                        }
+                        y += step * 0.86
+                        row += 1
+                    }
+                }
+            }
+            if skin.usesBrushedMetal {
+                Canvas { context, size in
+                    var y: CGFloat = 1
+                    while y < size.height {
+                        var line = Path()
+                        line.move(to: CGPoint(x: 0, y: y))
+                        line.addLine(to: CGPoint(x: size.width, y: y))
+                        context.stroke(line, with: .color(Color.white.opacity(0.08)), lineWidth: 0.6)
+                        y += 2.4
+                    }
+                }
+            }
+            BrandStripeStripView(stripe: palette.theme.stripeStyle, height: palette.theme.stripeStyle == .polaroidRainbow ? 12 : 3.5)
+        }
+    }
+
+    private func skinColors(_ skin: BodySkin) -> [Color] {
+        switch skin {
+        case .silverChrome: return [Color(hex: 0xE7E8E4), Color(hex: 0xB2B5B2), Color(hex: 0xD8DAD6), Color(hex: 0x8C908E)]
+        case .champagneTitanium: return [Color(hex: 0xE6D6AA), Color(hex: 0xB9A877), Color(hex: 0xD6C594), Color(hex: 0x8B7C52)]
+        case .gunmetalTitanium: return [Color(hex: 0x4B4D4C), Color(hex: 0x2B2C2B), Color(hex: 0x3A3C3B), Color(hex: 0x171817)]
+        case .ccdSilver: return [Color(hex: 0xD3DDE8), Color(hex: 0x94A6BA), Color(hex: 0xBAC9D9), Color(hex: 0x64758A)]
+        case .chromeMedium: return [Color(hex: 0xDFE1DC), Color(hex: 0xA9AEA9), Color(hex: 0xCACDC8), Color(hex: 0x7D827E)]
+        case .brownLeather: return [Color(hex: 0x5C3F29), Color(hex: 0x3C2818), Color(hex: 0x4C3320), Color(hex: 0x251910)]
+        case .emeraldLeather: return [Color(hex: 0x1F3C33), Color(hex: 0x12261F), Color(hex: 0x1B352D), Color(hex: 0x0A1613)]
+        case .goldLeather: return [Color(hex: 0x4C3C16), Color(hex: 0x2F250C), Color(hex: 0x40320F), Color(hex: 0x1B1506)]
+        case .blackLeather: return [Color(hex: 0x2A2C2F), Color(hex: 0x121315), Color(hex: 0x1D1E21), Color(hex: 0x09090A)]
+        }
+    }
+}
+
+/// 브랜드 시그니처 스트라이프 (캐논 레드 · 니콘 옐로우 · 폴라로이드 레인보우 …)
+struct BrandStripeStripView: View {
+    let stripe: BrandStripe
+    let height: CGFloat
+
+    var body: some View {
+        Canvas { context, size in
+            let w = size.width
+            let h = size.height
+            switch stripe {
+            case .polaroidRainbow:
+                let cols: [UInt32] = [0xE53935, 0xFB8C00, 0xFDD835, 0x43A047, 0x1E88E5]
+                let bh = h / CGFloat(cols.count)
+                for (i, hex) in cols.enumerated() {
+                    context.fill(Path(CGRect(x: 0, y: CGFloat(i) * bh, width: w, height: bh + 0.6)), with: .color(Color(hex: hex)))
+                }
+            case .nikonYellow:
+                context.fill(Path(CGRect(x: 0, y: 0, width: w, height: h * 0.56)), with: .color(Color(hex: 0xFFD400)))
+                context.fill(Path(CGRect(x: 0, y: h * 0.8, width: w, height: h * 0.2)), with: .color(Color(hex: 0xFFD400).opacity(0.55)))
+            case .canonRed:
+                context.fill(Path(CGRect(x: 0, y: 0, width: w, height: h * 0.86)), with: .color(Color(hex: 0xE0281E)))
+            case .leicaRedLine:
+                context.fill(Path(CGRect(x: 0, y: 0, width: w, height: h)), with: .color(Color(hex: 0xD92B2B)))
+            case .fujiEmerald:
+                context.fill(Path(CGRect(x: 0, y: 0, width: w, height: h)), with: .color(Color(hex: 0x27D18F)))
+            case .kodakGold:
+                context.fill(Path(CGRect(x: 0, y: 0, width: w, height: h)), with: .color(Color(hex: 0xFFC928)))
+            case .ccdBlue:
+                context.fill(Path(CGRect(x: 0, y: 0, width: w, height: h)), with: .color(Color(hex: 0x5BC8FF)))
+            case .hasselbladSilver:
+                context.fill(Path(CGRect(x: 0, y: 0, width: w, height: h)), with: .color(Color(hex: 0xD8DDD6)))
+            case .contaxGold:
+                context.fill(Path(CGRect(x: 0, y: 0, width: w, height: h)), with: .color(Color(hex: 0xD9B761)))
+            }
+        }
+        .frame(height: height)
+        .allowsHitTesting(false)
+    }
+}
+
+/// 브랜드 로고 엠블럼 (라이카 레드닷 · 캐논 레드 배지 · 니콘 옐로우 · 폴라로이드 레인보우 …)
+struct BrandEmblemView: View {
+    let palette: RetroPalette
+    var size: CGFloat = 30
+
+    var body: some View {
+        ZStack {
+            switch palette.theme {
+            case .leica:
+                Circle().fill(Color(hex: 0xD92B2B))
+                    .overlay(Circle().stroke(Color(hex: 0x8F1B1B), lineWidth: 1))
+                Text("Leica")
+                    .font(.system(size: size * 0.32, weight: .black, design: .serif))
+                    .italic()
+                    .foregroundColor(.white)
+                    .minimumScaleFactor(0.6)
+            case .canon:
+                RoundedRectangle(cornerRadius: 3).fill(Color(hex: 0xE0281E))
+                Text("CANON")
+                    .font(.system(size: size * 0.30, weight: .black, design: .monospaced))
+                    .foregroundColor(.white)
+                    .minimumScaleFactor(0.5)
+            case .nikon:
+                RoundedRectangle(cornerRadius: 3).fill(Color(hex: 0xFFD400))
+                Text("Nikon")
+                    .font(.system(size: size * 0.30, weight: .black, design: .serif))
+                    .foregroundColor(Color(hex: 0x1B1B1B))
+                    .minimumScaleFactor(0.5)
+            case .fuji, .fujiX100:
+                RoundedRectangle(cornerRadius: 3).fill(Color(hex: 0x27D18F))
+                Text("FUJI")
+                    .font(.system(size: size * 0.30, weight: .black, design: .monospaced))
+                    .foregroundColor(Color(hex: 0x0E1F1A))
+                    .minimumScaleFactor(0.5)
+            case .kodak:
+                RoundedRectangle(cornerRadius: 3).fill(Color(hex: 0xFFC928))
+                Text("KODAK")
+                    .font(.system(size: size * 0.26, weight: .black, design: .monospaced))
+                    .foregroundColor(Color(hex: 0xD93B2B))
+                    .minimumScaleFactor(0.5)
+            case .retroCCD:
+                RoundedRectangle(cornerRadius: 3).fill(Color(hex: 0x5BC8FF))
+                Text("CCD")
+                    .font(.system(size: size * 0.30, weight: .black, design: .monospaced))
+                    .foregroundColor(Color(hex: 0x0B1724))
+                    .minimumScaleFactor(0.5)
+            case .hasselblad:
+                RoundedRectangle(cornerRadius: 3).fill(Color(hex: 0xDDE0DA))
+                Text("H")
+                    .font(.system(size: size * 0.44, weight: .black, design: .monospaced))
+                    .foregroundColor(Color(hex: 0x161816))
+            case .contax:
+                RoundedRectangle(cornerRadius: 3).fill(Color(hex: 0xD9B761))
+                Text("CONTAX")
+                    .font(.system(size: size * 0.24, weight: .black, design: .monospaced))
+                    .foregroundColor(Color(hex: 0x221C0E))
+                    .minimumScaleFactor(0.5)
+            case .polaroid:
+                VStack(spacing: 0) {
+                    Rectangle().fill(Color(hex: 0xE53935))
+                    Rectangle().fill(Color(hex: 0xFB8C00))
+                    Rectangle().fill(Color(hex: 0xFDD835))
+                    Rectangle().fill(Color(hex: 0x43A047))
+                    Rectangle().fill(Color(hex: 0x1E88E5))
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 4))
+            }
+        }
+        .frame(width: size, height: size)
+    }
+}
+
+/// 상단 LCD EV 눈금 바 (-2 .. 0 .. +2)
+struct EVScaleBarView: View {
+    @Environment(\.retroPalette) private var palette
+    let ev: Double
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Canvas { context, size in
+                let inset: CGFloat = 8
+                let usable = max(1, size.width - inset * 2)
+                let cy = size.height * 0.40
+                let snapped = ExposureDial.snapped(ev)
+                for stop in ExposureDial.stops {
+                    let px = inset + CGFloat(ExposureDial.normalizedPosition(for: stop)) * usable
+                    let isMajor = abs(stop - stop.rounded()) < 0.01
+                    let isCenter = abs(stop) < 0.01
+                    let active = abs(stop - snapped) < 0.17
+                    let col: Color = active ? palette.lcdAmber : (isCenter ? palette.lcdAmber.opacity(0.92) : (isMajor ? palette.lcdInk.opacity(0.78) : palette.lcdInk.opacity(0.42)))
+                    let th: CGFloat = isMajor ? size.height * 0.46 : size.height * 0.28
+                    var path = Path()
+                    path.move(to: CGPoint(x: px, y: cy - th / 2))
+                    path.addLine(to: CGPoint(x: px, y: cy + th / 2))
+                    context.stroke(path, with: .color(col), style: StrokeStyle(lineWidth: isMajor ? 1.9 : 1.1, lineCap: .round))
+                }
+                let ix = inset + CGFloat(ExposureDial.normalizedPosition(for: ev)) * usable
+                var tri = Path()
+                tri.move(to: CGPoint(x: ix - 4, y: size.height - 0.5))
+                tri.addLine(to: CGPoint(x: ix + 4, y: size.height - 0.5))
+                tri.addLine(to: CGPoint(x: ix, y: size.height - 5))
+                tri.closeSubpath()
+                context.fill(tri, with: .color(palette.lcdAmber))
+            }
+            .frame(height: 9)
+            HStack(spacing: 0) {
+                ForEach(["-2", "-1", "0", "+1", "+2"], id: \.self) { label in
+                    Text(label)
+                        .font(.system(size: 6.5, weight: .bold, design: .monospaced))
+                        .foregroundColor(label == "0" && abs(ev) < 0.01 ? palette.lcdAmber : palette.lcdDim)
+                    if label != "+2" { Spacer(minLength: 0) }
+                }
+            }
+            .padding(.horizontal, 4)
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+/// 하단 데크 상판 모델 플레이트 (LEICA M6 · CANON AE-1 · NIKON FM2 …) + 시그니처 스트라이프
+struct BrandDeckHeaderView: View {
+    @Environment(\.retroPalette) private var palette
+
+    var body: some View {
+        VStack(spacing: 3) {
+            HStack(spacing: 6) {
+                BrandEmblemView(palette: palette, size: 22)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(palette.theme.modelBadge)
+                        .font(.system(size: 11, weight: .black, design: .monospaced))
+                        .foregroundColor(palette.plateText)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                    Text(palette.theme.plateSubtitle)
+                        .font(.system(size: 6, weight: .bold, design: .monospaced))
+                        .tracking(0.5)
+                        .foregroundColor(palette.plateText.opacity(0.72))
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 2)
+            BrandStripeStripView(stripe: palette.theme.stripeStyle, height: palette.theme.stripeStyle == .polaroidRainbow ? 9 : 3)
+                .clipShape(RoundedRectangle(cornerRadius: 2))
+        }
+    }
+}
+
+/// 데크 빠른 전환: 4컷 포토부스 · 캠코더(PHOTO/VIDEO)
+struct DeckQuickActionRow: View {
+    @Environment(\.retroPalette) private var palette
+    @ObservedObject var camera: CameraManager
+    let onOpenBooth: () -> Void
+
+    var body: some View {
+        HStack(spacing: 6) {
+            DeckQuickChip(title: "▦ 4컷", active: false, accent: palette.amber, action: onOpenBooth)
+            DeckQuickChip(
+                title: camera.settings.captureMode == .video ? "● CAM" : "▶ PHOTO",
+                active: camera.settings.captureMode == .video,
+                accent: Color(hex: 0xFF3B30)
+            ) {
+                guard !camera.isRecording else { return }
+                camera.settings.captureMode = camera.settings.captureMode == .video ? .photo : .video
+            }
+            Spacer(minLength: 0)
+        }
+    }
+}
+
+struct DeckQuickChip: View {
+    @Environment(\.retroPalette) private var palette
+    let title: String
+    let active: Bool
+    let accent: Color
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 9, weight: .black, design: .monospaced))
+                .foregroundColor(active ? palette.bodyBlack : palette.lcdBright)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(
+                    RoundedRectangle(cornerRadius: 5)
+                        .fill(active ? accent : Color(hex: 0x1B1C1F))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 5)
+                        .stroke(active ? Color.clear : accent.opacity(0.55), lineWidth: 0.8)
+                )
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// 브랜드별 뷰파인더 프레임 가이드 (v2 브랜드 스킨: 라이카 측거창 · 캐논 AE-1 LED 스케일 · 니콘 스플릿 · 후지/코닥/CCD/콘탁스 코너 · 폴라로이드 1:1)
+struct BrandFinderGuideView: View {
+    @Environment(\.retroPalette) private var palette
+    let settings: RetroSettings
+
+    var body: some View {
+        Canvas { context, size in
+            let w = size.width
+            let h = size.height
+            switch palette.theme.finderGuide {
+            case .leicaRangefinder:
+                let r = min(w, h) * 0.115
+                let rect = CGRect(x: w / 2 - r, y: h / 2 - r, width: r * 2, height: r * 2)
+                context.fill(Path(ellipseIn: rect), with: .color(Color.black.opacity(0.30)))
+                context.stroke(Path(ellipseIn: rect), with: .color(Color.white.opacity(0.72)), lineWidth: 1.2)
+                var split = Path()
+                split.move(to: CGPoint(x: w / 2 - r * 0.96, y: h / 2 - r * 0.22))
+                split.addLine(to: CGPoint(x: w / 2 + r * 0.96, y: h / 2 - r * 0.22))
+                context.stroke(split, with: .color(Color.white.opacity(0.5)), lineWidth: 1)
+
+            case .canonAeScale:
+                let colRect = CGRect(x: w - 40, y: h * 0.18, width: 34, height: h * 0.64)
+                context.fill(Path(roundedRect: colRect, cornerRadius: 3), with: .color(Color.black.opacity(0.55)))
+                for i in 0..<11 {
+                    let y = h * 0.22 + (h * 0.56) * CGFloat(i) / 10
+                    let dotRect = CGRect(x: w - 20, y: y - 2, width: 4, height: 4)
+                    context.fill(Path(ellipseIn: dotRect), with: .color(i == 5 ? Color(hex: 0xFF3B30) : Color(hex: 0xFF6B5E).opacity(0.45)))
+                }
+
+            case .nikonSplitMeter:
+                let inset = min(w, h) * 0.09
+                let arm = min(w, h) * 0.085
+                var path = Path()
+                path.move(to: CGPoint(x: inset, y: inset + arm)); path.addLine(to: CGPoint(x: inset, y: inset)); path.addLine(to: CGPoint(x: inset + arm, y: inset))
+                path.move(to: CGPoint(x: w - inset - arm, y: inset)); path.addLine(to: CGPoint(x: w - inset, y: inset)); path.addLine(to: CGPoint(x: w - inset, y: inset + arm))
+                path.move(to: CGPoint(x: w - inset, y: h - inset - arm)); path.addLine(to: CGPoint(x: w - inset, y: h - inset)); path.addLine(to: CGPoint(x: w - inset - arm, y: h - inset))
+                path.move(to: CGPoint(x: inset + arm, y: h - inset)); path.addLine(to: CGPoint(x: inset, y: h - inset)); path.addLine(to: CGPoint(x: inset, y: h - inset - arm))
+                context.stroke(path, with: .color(Color.white.opacity(0.88)), style: StrokeStyle(lineWidth: 1.7, lineCap: .square, lineJoin: .miter))
+                let r = min(w, h) * 0.06
+                let centerRect = CGRect(x: w / 2 - r, y: h / 2 - r, width: r * 2, height: r * 2)
+                context.fill(Path(ellipseIn: centerRect), with: .color(Color.black.opacity(0.28)))
+                context.stroke(Path(ellipseIn: centerRect), with: .color(Color.white.opacity(0.78)), lineWidth: 1.2)
+                var line = Path()
+                line.move(to: CGPoint(x: w / 2 - r, y: h / 2)); line.addLine(to: CGPoint(x: w / 2 + r, y: h / 2))
+                context.stroke(line, with: .color(Color.white.opacity(0.78)), lineWidth: 1.1)
+                let mx = w - 22
+                var meter = Path()
+                meter.move(to: CGPoint(x: mx, y: h * 0.32)); meter.addLine(to: CGPoint(x: mx, y: h * 0.68))
+                context.stroke(meter, with: .color(Color.white.opacity(0.75)), lineWidth: 1.2)
+
+            case .fujiX100Frame, .kodakFrame, .ccdFrame, .contaxFrame:
+                let accent: Color
+                switch palette.theme.finderGuide {
+                case .fujiX100Frame: accent = Color(hex: 0x27D18F)
+                case .kodakFrame: accent = Color(hex: 0xFFC928)
+                case .ccdFrame: accent = Color(hex: 0x5BC8FF)
+                default: accent = Color(hex: 0xD9B761)
+                }
+                let inset: CGFloat = 12
+                let arm = min(w, h) * 0.12
+                var path = Path()
+                path.move(to: CGPoint(x: inset, y: inset + arm)); path.addLine(to: CGPoint(x: inset, y: inset)); path.addLine(to: CGPoint(x: inset + arm, y: inset))
+                path.move(to: CGPoint(x: w - inset - arm, y: inset)); path.addLine(to: CGPoint(x: w - inset, y: inset)); path.addLine(to: CGPoint(x: w - inset, y: inset + arm))
+                path.move(to: CGPoint(x: w - inset, y: h - inset - arm)); path.addLine(to: CGPoint(x: w - inset, y: h - inset)); path.addLine(to: CGPoint(x: w - inset - arm, y: h - inset))
+                path.move(to: CGPoint(x: inset + arm, y: h - inset)); path.addLine(to: CGPoint(x: inset, y: h - inset)); path.addLine(to: CGPoint(x: inset, y: h - inset - arm))
+                context.stroke(path, with: .color(accent.opacity(0.95)), style: StrokeStyle(lineWidth: 2, lineCap: .square, lineJoin: .miter))
+                let frameRect = CGRect(x: inset, y: inset, width: w - inset * 2, height: h - inset * 2)
+                context.stroke(Path(frameRect), with: .color(accent.opacity(0.42)), lineWidth: 0.8)
+
+            case .polaroidSquare:
+                let side = min(w, h) * 0.86
+                let rect = CGRect(x: (w - side) / 2, y: (h - side) / 2, width: side, height: side)
+                context.stroke(Path(roundedRect: rect, cornerRadius: 16), with: .color(Color.white.opacity(0.85)), lineWidth: 2.2)
+
+            case .hasselbladWaistLevel:
+                break
+            }
+        }
+        .allowsHitTesting(false)
+    }
+}
+
 struct ContentView_Previews: PreviewProvider {
     static var previews: some View {
         ContentView()

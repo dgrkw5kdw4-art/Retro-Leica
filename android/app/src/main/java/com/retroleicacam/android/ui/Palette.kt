@@ -10,6 +10,10 @@ fun colorOf(hex: Int, alpha: Float = 1f): Color =
 
 fun colorOf(hex: Long, alpha: Float = 1f): Color = colorOf(hex.toInt(), alpha)
 
+/** 카메라 바디 상판 메탈 색상 (위/아래 그라데이션). */
+fun plateTopColorOf(theme: CameraBrandTheme): Color = colorOf(theme.plateTopHex)
+fun plateBottomColorOf(theme: CameraBrandTheme): Color = colorOf(theme.plateBottomHex)
+
 /** CameraBrandTheme → Compose 색상 팔레트 (브랜드 전환 시 카메라 UI 전체가 실시간으로 바뀐다). */
 data class RetroPalette(
     val theme: CameraBrandTheme,
@@ -28,7 +32,12 @@ data class RetroPalette(
     val amber: Color,
     val paperWhite: Color,
     val textDim: Color,
-    val isLightLCD: Boolean
+    val isLightLCD: Boolean,
+    val lcdInk: Color = colorOf(theme.lcdPrimaryHex),
+    val plateTop: Color = plateTopColorOf(theme),
+    val plateBottom: Color = plateBottomColorOf(theme),
+    val plateText: Color = colorOf(theme.plateTextHex),
+    val isLightPlate: Boolean = theme.isLightPlate
 )
 
 fun paletteFor(theme: CameraBrandTheme): RetroPalette = RetroPalette(
@@ -41,14 +50,19 @@ fun paletteFor(theme: CameraBrandTheme): RetroPalette = RetroPalette(
     lcdTop = colorOf(theme.lcdTopHex),
     lcdBottom = colorOf(theme.lcdBottomHex),
     lcdBorder = colorOf(theme.lcdBorderHex),
-    lcdBright = colorOf(theme.lcdPrimaryHex),
+    lcdBright = if (theme.isLightLCDPanel) colorOf(theme.textPrimaryHex) else colorOf(theme.lcdPrimaryHex),
     lcdAmber = colorOf(theme.lcdAccentHex),
     lcdDim = colorOf(theme.lcdDimHex),
     leicaRed = colorOf(theme.pointHex),
     amber = colorOf(theme.accentHex),
     paperWhite = colorOf(theme.textPrimaryHex),
     textDim = colorOf(theme.textDimHex),
-    isLightLCD = theme.isLightLCDPanel
+    isLightLCD = theme.isLightLCDPanel,
+    lcdInk = colorOf(theme.lcdPrimaryHex),
+    plateTop = plateTopColorOf(theme),
+    plateBottom = plateBottomColorOf(theme),
+    plateText = colorOf(theme.plateTextHex),
+    isLightPlate = theme.isLightPlate
 )
 
 val LocalRetroPalette = compositionLocalOf { paletteFor(CameraBrandTheme.LEICA) }

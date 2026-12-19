@@ -874,6 +874,69 @@ class RetroLeicaCamCoreTest {
         assertEquals("캐논 IXY", s.activePresetTitle)
     }
 
+    @Test
+    fun brandSkinTokensCoverEveryTheme() {
+        for (theme in CameraBrandTheme.entries) {
+            assertTrue("modelBadge ${theme.raw}", theme.modelBadge.isNotBlank())
+            assertTrue("shortModel ${theme.raw}", theme.shortModel.isNotBlank())
+            assertTrue("plateSubtitle ${theme.raw}", theme.plateSubtitle.isNotBlank())
+        }
+        assertEquals("LEICA M6", CameraBrandTheme.LEICA.modelBadge)
+        assertEquals("CANON AE-1", CameraBrandTheme.CANON.modelBadge)
+        assertEquals("NIKON FM2", CameraBrandTheme.NIKON.modelBadge)
+        assertEquals("HASSELBLAD 500C/M", CameraBrandTheme.HASSELBLAD.modelBadge)
+        assertEquals("CONTAX T2", CameraBrandTheme.CONTAX.modelBadge)
+        assertEquals("POLAROID SX-70", CameraBrandTheme.POLAROID.modelBadge)
+        assertEquals("FUJI X100", CameraBrandTheme.FUJI_X100.modelBadge)
+        assertEquals("KODAK GOLD 200", CameraBrandTheme.KODAK.modelBadge)
+        assertEquals("CCD 2004", CameraBrandTheme.RETRO_CCD.modelBadge)
+        assertEquals("M6", CameraBrandTheme.LEICA.shortModel)
+        assertEquals("AE-1", CameraBrandTheme.CANON.shortModel)
+        assertEquals("FM2", CameraBrandTheme.NIKON.shortModel)
+        assertEquals("SX-70", CameraBrandTheme.POLAROID.shortModel)
+
+        assertEquals(BodySkin.BLACK_LEATHER, CameraBrandTheme.LEICA.bodySkin)
+        assertEquals(BodySkin.SILVER_CHROME, CameraBrandTheme.CANON.bodySkin)
+        assertEquals(BodySkin.CHAMPAGNE_TITANIUM, CameraBrandTheme.CONTAX.bodySkin)
+        assertEquals(BodySkin.BROWN_LEATHER, CameraBrandTheme.POLAROID.bodySkin)
+        assertEquals(BodySkin.GUNMETAL_TITANIUM, CameraBrandTheme.NIKON.bodySkin)
+        assertEquals(BrandStripe.CANON_RED, CameraBrandTheme.CANON.stripeStyle)
+        assertEquals(BrandStripe.NIKON_YELLOW, CameraBrandTheme.NIKON.stripeStyle)
+        assertEquals(BrandStripe.POLAROID_RAINBOW, CameraBrandTheme.POLAROID.stripeStyle)
+        assertEquals(ShutterStyle.POLAROID_RED, CameraBrandTheme.POLAROID.shutterStyle)
+        assertEquals(ShutterStyle.CANON_RED_RING, CameraBrandTheme.CANON.shutterStyle)
+        assertEquals(FinderGuide.CANON_AE_SCALE, CameraBrandTheme.CANON.finderGuide)
+        assertEquals(FinderGuide.NIKON_SPLIT_METER, CameraBrandTheme.NIKON.finderGuide)
+        assertEquals(FinderGuide.LEICA_RANGEFINDER, CameraBrandTheme.LEICA.finderGuide)
+        assertEquals(FinderGuide.HASSELBLAD_WAIST_LEVEL, CameraBrandTheme.HASSELBLAD.finderGuide)
+
+        assertTrue(CameraBrandTheme.LEICA.bodySkin.usesLeatherTexture)
+        assertTrue(CameraBrandTheme.POLAROID.bodySkin.usesLeatherTexture)
+        assertTrue(CameraBrandTheme.CANON.bodySkin.usesBrushedMetal)
+        assertTrue(CameraBrandTheme.CONTAX.bodySkin.usesBrushedMetal)
+        assertFalse(CameraBrandTheme.LEICA.bodySkin.usesBrushedMetal)
+        assertTrue(CameraBrandTheme.CANON.isLightPlate)
+        assertTrue(CameraBrandTheme.CONTAX.isLightPlate)
+        assertFalse(CameraBrandTheme.LEICA.isLightPlate)
+        assertEquals(10, CameraBrandTheme.entries.map { it.modelBadge }.distinct().size)
+        assertEquals(9, CameraBrandTheme.entries.map { it.finderGuide }.distinct().size)
+
+        // 상판/바디 토큰이 모든 테마에서 서로 다른 스킨 조합을 가진다
+        assertEquals(9, CameraBrandTheme.entries.map { it.stripeStyle }.distinct().size)
+        assertEquals(10, CameraBrandTheme.entries.map { it.bodySkin to it.stripeStyle }.distinct().size)
+
+        // 바디 모드 → 모델 다이얼 / 브랜드 스킨 매핑
+        assertEquals("CANON AE-1", BodyMode.CANON.dialTitle)
+        assertEquals("NIKON FM2", BodyMode.NIKON.dialTitle)
+        assertEquals("LEICA M6", BodyMode.LEICA.dialTitle)
+        assertEquals("HB 500C/M", BodyMode.HASSELBLAD.dialTitle)
+        assertEquals(CameraBrandTheme.POLAROID, BodyMode.POLAROID.brandTheme)
+        assertEquals(ShutterStyle.POLAROID_RED, BodyMode.POLAROID.brandTheme.shutterStyle)
+        val canonSettings = RetroSettings().apply { setBodyMode(BodyMode.CANON) }
+        assertEquals("CANON AE-1", canonSettings.brandTheme.modelBadge)
+        assertEquals(BodySkin.SILVER_CHROME, canonSettings.brandTheme.bodySkin)
+    }
+
     // MARK: - Film Roll Store
 
     @Test

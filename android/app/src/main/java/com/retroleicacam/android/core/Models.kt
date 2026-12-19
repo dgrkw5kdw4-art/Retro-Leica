@@ -56,6 +56,20 @@ enum class BodyMode(val raw: String) {
             POLAROID -> "SX-70"
         }
 
+    /** 브랜드 모델 다이얼에 새기는 대표 카메라 모델명 (LEICA M6 · CANON AE-1 · NIKON FM2 …). */
+    val dialTitle: String
+        get() = when (this) {
+            LEICA -> "LEICA M6"
+            CCD -> "CCD 2004"
+            CANON -> "CANON AE-1"
+            NIKON -> "NIKON FM2"
+            FUJI -> "FUJI X100"
+            KODAK -> "KODAK GOLD"
+            HASSELBLAD -> "HB 500C/M"
+            CONTAX -> "CONTAX T2"
+            POLAROID -> "SX-70"
+        }
+
     val tagline: String
         get() = when (this) {
             LEICA -> "RANGEFINDER · BRIGHT FRAME LINES"
@@ -1125,6 +1139,64 @@ object FilterIntensity {
 
 // MARK: - Camera Brand UI Themes
 
+/** 브랜드별 바디 질감(스킨) — 매트 블랙 가죽 · 실버 크롬 · 샴페인 티타늄 · 브라운 가죽 등. */
+enum class BodySkin(val raw: String, val koreanName: String) {
+    BLACK_LEATHER("blackLeather", "매트 블랙 가죽"),
+    SILVER_CHROME("silverChrome", "실버 크롬"),
+    GUNMETAL_TITANIUM("gunmetalTitanium", "건메탈 티타늄"),
+    EMERALD_LEATHER("emeraldLeather", "에메랄드 가죽"),
+    GOLD_LEATHER("goldLeather", "골드 가죽"),
+    CCD_SILVER("ccdSilver", "실버 CCD"),
+    CHROME_MEDIUM("chromeMedium", "크롬 미디엄포맷"),
+    CHAMPAGNE_TITANIUM("champagneTitanium", "샴페인 티타늄"),
+    BROWN_LEATHER("brownLeather", "브라운 가죽");
+
+    val usesLeatherTexture: Boolean
+        get() = this == BLACK_LEATHER || this == EMERALD_LEATHER || this == GOLD_LEATHER || this == BROWN_LEATHER
+
+    val usesBrushedMetal: Boolean
+        get() = this == SILVER_CHROME || this == GUNMETAL_TITANIUM || this == CHAMPAGNE_TITANIUM || this == CCD_SILVER || this == CHROME_MEDIUM
+}
+
+/** 브랜드 시그니처 스트라이프 (라이카 레드 라인 · 캐논 레드 · 니콘 옐로우 · 폴라로이드 레인보우 …). */
+enum class BrandStripe(val raw: String) {
+    LEICA_RED_LINE("leicaRedLine"),
+    CANON_RED("canonRed"),
+    NIKON_YELLOW("nikonYellow"),
+    FUJI_EMERALD("fujiEmerald"),
+    KODAK_GOLD("kodakGold"),
+    CCD_BLUE("ccdBlue"),
+    HASSELBLAD_SILVER("hasselbladSilver"),
+    CONTAX_GOLD("contaxGold"),
+    POLAROID_RAINBOW("polaroidRainbow")
+}
+
+/** 브랜드별 셔터 버튼 디자인. */
+enum class ShutterStyle(val raw: String) {
+    LEICA_RED_DOT("leicaRedDot"),
+    CANON_RED_RING("canonRedRing"),
+    NIKON_BLACK_DOME("nikonBlackDome"),
+    FUJI_EMERALD("fujiEmerald"),
+    KODAK_GOLD("kodakGold"),
+    CCD_BLUE("ccdBlue"),
+    HASSELBLAD_CHROME("hasselbladChrome"),
+    CONTAX_GOLD("contaxGold"),
+    POLAROID_RED("polaroidRed")
+}
+
+/** 브랜드별 뷰파인더 프레임 가이드. */
+enum class FinderGuide(val raw: String) {
+    LEICA_RANGEFINDER("leicaRangefinder"),
+    CANON_AE_SCALE("canonAeScale"),
+    NIKON_SPLIT_METER("nikonSplitMeter"),
+    FUJI_X100_FRAME("fujiX100Frame"),
+    KODAK_FRAME("kodakFrame"),
+    CCD_FRAME("ccdFrame"),
+    HASSELBLAD_WAIST_LEVEL("hasselbladWaistLevel"),
+    CONTAX_FRAME("contaxFrame"),
+    POLAROID_SQUARE("polaroidSquare")
+}
+
 enum class CameraBrandTheme(val raw: String) {
     LEICA("leica"), CANON("canon"), NIKON("nikon"), FUJI("fuji"), FUJI_X100("fujiX100"),
     KODAK("kodak"), RETRO_CCD("retroCCD"), HASSELBLAD("hasselblad"), CONTAX("contax"), POLAROID("polaroid");
@@ -1270,6 +1342,138 @@ enum class CameraBrandTheme(val raw: String) {
         get() = this == FUJI_X100 || this == HASSELBLAD || this == CONTAX || this == POLAROID || this == RETRO_CCD
     val usesWaistLevelSquareFinder: Boolean get() = this == HASSELBLAD
     val usesInstantWhiteFrame: Boolean get() = this == POLAROID
+
+    // MARK: Brand skin tokens (v2 DSLR brand skin)
+
+    /** 상단 LCD 옆 / 컨트롤 데크에 새기는 대표 카메라 모델 배지. */
+    val modelBadge: String
+        get() = when (this) {
+            LEICA -> "LEICA M6"
+            CANON -> "CANON AE-1"
+            NIKON -> "NIKON FM2"
+            FUJI -> "FUJIFILM X100"
+            FUJI_X100 -> "FUJI X100"
+            KODAK -> "KODAK GOLD 200"
+            RETRO_CCD -> "CCD 2004"
+            HASSELBLAD -> "HASSELBLAD 500C/M"
+            CONTAX -> "CONTAX T2"
+            POLAROID -> "POLAROID SX-70"
+        }
+
+    /** LCD/상판 모델 태그에 들어가는 짧은 각인 (M6 · AE-1 · FM2 …). */
+    val shortModel: String
+        get() = when (this) {
+            LEICA -> "M6"
+            CANON -> "AE-1"
+            NIKON -> "FM2"
+            FUJI -> "X100"
+            FUJI_X100 -> "X100"
+            KODAK -> "GOLD 200"
+            RETRO_CCD -> "CCD 04"
+            HASSELBLAD -> "500C/M"
+            CONTAX -> "T2"
+            POLAROID -> "SX-70"
+        }
+
+    /** 상판 모델명 아래 각인되는 서브 타이틀. */
+    val plateSubtitle: String
+        get() = when (this) {
+            LEICA -> "RANGEFINDER"
+            CANON -> "PROGRAM"
+            NIKON -> "MECHANICAL FILM"
+            FUJI -> "CLASSIC CHROME"
+            FUJI_X100 -> "HYBRID VIEWFINDER"
+            KODAK -> "COLOR NEGATIVE"
+            RETRO_CCD -> "DIGITAL COMPACT"
+            HASSELBLAD -> "MEDIUM FORMAT"
+            CONTAX -> "TITANIUM"
+            POLAROID -> "INSTANT FILM"
+        }
+
+    /** 바디 질감 스킨. */
+    val bodySkin: BodySkin
+        get() = when (this) {
+            LEICA -> BodySkin.BLACK_LEATHER
+            CANON -> BodySkin.SILVER_CHROME
+            NIKON -> BodySkin.GUNMETAL_TITANIUM
+            FUJI -> BodySkin.EMERALD_LEATHER
+            FUJI_X100 -> BodySkin.CHROME_MEDIUM
+            KODAK -> BodySkin.GOLD_LEATHER
+            RETRO_CCD -> BodySkin.CCD_SILVER
+            HASSELBLAD -> BodySkin.CHROME_MEDIUM
+            CONTAX -> BodySkin.CHAMPAGNE_TITANIUM
+            POLAROID -> BodySkin.BROWN_LEATHER
+        }
+
+    /** 브랜드 시그니처 스트라이프. */
+    val stripeStyle: BrandStripe
+        get() = when (this) {
+            LEICA -> BrandStripe.LEICA_RED_LINE
+            CANON -> BrandStripe.CANON_RED
+            NIKON -> BrandStripe.NIKON_YELLOW
+            FUJI -> BrandStripe.FUJI_EMERALD
+            FUJI_X100 -> BrandStripe.FUJI_EMERALD
+            KODAK -> BrandStripe.KODAK_GOLD
+            RETRO_CCD -> BrandStripe.CCD_BLUE
+            HASSELBLAD -> BrandStripe.HASSELBLAD_SILVER
+            CONTAX -> BrandStripe.CONTAX_GOLD
+            POLAROID -> BrandStripe.POLAROID_RAINBOW
+        }
+
+    /** 브랜드별 셔터 버튼 디자인. */
+    val shutterStyle: ShutterStyle
+        get() = when (this) {
+            LEICA -> ShutterStyle.LEICA_RED_DOT
+            CANON -> ShutterStyle.CANON_RED_RING
+            NIKON -> ShutterStyle.NIKON_BLACK_DOME
+            FUJI -> ShutterStyle.FUJI_EMERALD
+            FUJI_X100 -> ShutterStyle.FUJI_EMERALD
+            KODAK -> ShutterStyle.KODAK_GOLD
+            RETRO_CCD -> ShutterStyle.CCD_BLUE
+            HASSELBLAD -> ShutterStyle.HASSELBLAD_CHROME
+            CONTAX -> ShutterStyle.CONTAX_GOLD
+            POLAROID -> ShutterStyle.POLAROID_RED
+        }
+
+    /** 브랜드별 뷰파인더 프레임 가이드. */
+    val finderGuide: FinderGuide
+        get() = when (this) {
+            LEICA -> FinderGuide.LEICA_RANGEFINDER
+            CANON -> FinderGuide.CANON_AE_SCALE
+            NIKON -> FinderGuide.NIKON_SPLIT_METER
+            FUJI, FUJI_X100 -> FinderGuide.FUJI_X100_FRAME
+            KODAK -> FinderGuide.KODAK_FRAME
+            RETRO_CCD -> FinderGuide.CCD_FRAME
+            HASSELBLAD -> FinderGuide.HASSELBLAD_WAIST_LEVEL
+            CONTAX -> FinderGuide.CONTAX_FRAME
+            POLAROID -> FinderGuide.POLAROID_SQUARE
+        }
+
+    /** 상판 메탈 그라데이션(위 → 아래). */
+    val plateTopHex: Int
+        get() = when (this) {
+            LEICA -> 0x35373B; CANON -> 0xE9EAE6; NIKON -> 0x4A4C4B; FUJI -> 0x344039
+            FUJI_X100 -> 0xD6D9D4; KODAK -> 0x4C3D16; RETRO_CCD -> 0xCFDAE7
+            HASSELBLAD -> 0xDDE0DA; CONTAX -> 0xE2D2A6; POLAROID -> 0xEAE5D8
+        }
+
+    val plateBottomHex: Int
+        get() = when (this) {
+            LEICA -> 0x141517; CANON -> 0x8E9290; NIKON -> 0x171817; FUJI -> 0x0F1A16
+            FUJI_X100 -> 0x7C827D; KODAK -> 0x1B1506; RETRO_CCD -> 0x66788C
+            HASSELBLAD -> 0x7C827D; CONTAX -> 0x8A7A4E; POLAROID -> 0xA69A84
+        }
+
+    val plateTextHex: Int
+        get() = when (this) {
+            LEICA -> 0xF4F1EA; CANON -> 0x1B1C1E; NIKON -> 0xF2F2EC; FUJI -> 0xF2F7F4
+            FUJI_X100 -> 0x1B1C1E; KODAK -> 0xFFE9A8; RETRO_CCD -> 0x10161F
+            HASSELBLAD -> 0x161816; CONTAX -> 0x221C0E; POLAROID -> 0x2B2620
+        }
+
+    /** 상판이 밝은 메탈(실버 크롬·샴페인 티타늄·크림)인지 — 위에 얹는 글자를 어둡게 그릴 때 사용. */
+    val isLightPlate: Boolean
+        get() = this == CANON || this == FUJI_X100 || this == RETRO_CCD || this == HASSELBLAD || this == CONTAX || this == POLAROID
 }
 
 // MARK: - Unified Film Look (17종)

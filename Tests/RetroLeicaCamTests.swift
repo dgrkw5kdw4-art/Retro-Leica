@@ -2302,6 +2302,66 @@ final class RetroLeicaCamTests: XCTestCase {
         XCTAssertEqual(FakeExposureMeter.readout(for: settings).bodyBadgeText, "POLAROID SX-70")
     }
 
+    func testBrandSkinTokensCoverEveryTheme() {
+        for theme in CameraBrandTheme.allCases {
+            XCTAssertFalse(theme.modelBadge.isEmpty, "\(theme)")
+            XCTAssertFalse(theme.shortModel.isEmpty, "\(theme)")
+            XCTAssertFalse(theme.plateSubtitle.isEmpty, "\(theme)")
+        }
+        XCTAssertEqual(CameraBrandTheme.leica.modelBadge, "LEICA M6")
+        XCTAssertEqual(CameraBrandTheme.canon.modelBadge, "CANON AE-1")
+        XCTAssertEqual(CameraBrandTheme.nikon.modelBadge, "NIKON FM2")
+        XCTAssertEqual(CameraBrandTheme.hasselblad.modelBadge, "HASSELBLAD 500C/M")
+        XCTAssertEqual(CameraBrandTheme.contax.modelBadge, "CONTAX T2")
+        XCTAssertEqual(CameraBrandTheme.polaroid.modelBadge, "POLAROID SX-70")
+        XCTAssertEqual(CameraBrandTheme.fujiX100.modelBadge, "FUJI X100")
+        XCTAssertEqual(CameraBrandTheme.kodak.modelBadge, "KODAK GOLD 200")
+        XCTAssertEqual(CameraBrandTheme.retroCCD.modelBadge, "CCD 2004")
+        XCTAssertEqual(CameraBrandTheme.leica.shortModel, "M6")
+        XCTAssertEqual(CameraBrandTheme.canon.shortModel, "AE-1")
+        XCTAssertEqual(CameraBrandTheme.nikon.shortModel, "FM2")
+        XCTAssertEqual(CameraBrandTheme.polaroid.shortModel, "SX-70")
+
+        XCTAssertEqual(CameraBrandTheme.leica.bodySkin, .blackLeather)
+        XCTAssertEqual(CameraBrandTheme.canon.bodySkin, .silverChrome)
+        XCTAssertEqual(CameraBrandTheme.contax.bodySkin, .champagneTitanium)
+        XCTAssertEqual(CameraBrandTheme.polaroid.bodySkin, .brownLeather)
+        XCTAssertEqual(CameraBrandTheme.nikon.bodySkin, .gunmetalTitanium)
+        XCTAssertEqual(CameraBrandTheme.canon.stripeStyle, .canonRed)
+        XCTAssertEqual(CameraBrandTheme.nikon.stripeStyle, .nikonYellow)
+        XCTAssertEqual(CameraBrandTheme.polaroid.stripeStyle, .polaroidRainbow)
+        XCTAssertEqual(CameraBrandTheme.polaroid.shutterStyle, .polaroidRed)
+        XCTAssertEqual(CameraBrandTheme.canon.shutterStyle, .canonRedRing)
+        XCTAssertEqual(CameraBrandTheme.canon.finderGuide, .canonAeScale)
+        XCTAssertEqual(CameraBrandTheme.nikon.finderGuide, .nikonSplitMeter)
+        XCTAssertEqual(CameraBrandTheme.leica.finderGuide, .leicaRangefinder)
+        XCTAssertEqual(CameraBrandTheme.hasselblad.finderGuide, .hasselbladWaistLevel)
+
+        XCTAssertTrue(CameraBrandTheme.leica.bodySkin.usesLeatherTexture)
+        XCTAssertTrue(CameraBrandTheme.polaroid.bodySkin.usesLeatherTexture)
+        XCTAssertTrue(CameraBrandTheme.canon.bodySkin.usesBrushedMetal)
+        XCTAssertTrue(CameraBrandTheme.contax.bodySkin.usesBrushedMetal)
+        XCTAssertFalse(CameraBrandTheme.leica.bodySkin.usesBrushedMetal)
+        XCTAssertTrue(CameraBrandTheme.canon.isLightPlate)
+        XCTAssertTrue(CameraBrandTheme.contax.isLightPlate)
+        XCTAssertFalse(CameraBrandTheme.leica.isLightPlate)
+        XCTAssertEqual(Set(CameraBrandTheme.allCases.map { $0.modelBadge }).count, 10)
+        XCTAssertEqual(Set(CameraBrandTheme.allCases.map { $0.finderGuide }).count, 9)
+        XCTAssertEqual(Set(CameraBrandTheme.allCases.map { $0.stripeStyle }).count, 9)
+        XCTAssertEqual(Set(CameraBrandTheme.allCases.map { "\($0.bodySkin.rawValue)|\($0.stripeStyle.rawValue)" }).count, 10)
+
+        XCTAssertEqual(BodyMode.canon.dialTitle, "CANON AE-1")
+        XCTAssertEqual(BodyMode.nikon.dialTitle, "NIKON FM2")
+        XCTAssertEqual(BodyMode.leica.dialTitle, "LEICA M6")
+        XCTAssertEqual(BodyMode.hasselblad.dialTitle, "HB 500C/M")
+        XCTAssertEqual(BodyMode.polaroid.brandTheme, .polaroid)
+        XCTAssertEqual(BodyMode.polaroid.brandTheme.shutterStyle, .polaroidRed)
+        var s = RetroSettings()
+        s.setBodyMode(.canon)
+        XCTAssertEqual(s.brandTheme.modelBadge, "CANON AE-1")
+        XCTAssertEqual(s.brandTheme.bodySkin, .silverChrome)
+    }
+
     func testFilmRollStoreSaveReloadFavoriteFilterAndDelete() throws {
         let fm = FileManager.default
         let base = fm.temporaryDirectory.appendingPathComponent("RetroLeicaCamTests-\(UUID().uuidString)", isDirectory: true)

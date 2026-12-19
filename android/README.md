@@ -29,6 +29,7 @@ iOS `RetroLeicaCam`과 동일한 기능·UI·감성을 갖춘 안드로이드 �
 ### 2. 17종 필름 룩 & 브랜드 적응형 UI & 기계식 셔터음
 - 17종 `FilmLook`: Leica 4종(`STD/VIV/CHR/MONO`), CCD 3종(`CCD 2004/SOFT GLOW/COOL`), Canon(`캐논 웜`, `캐논 IXY`), Nikon(`니콘 클래식`, `니콘 비비드`), Fuji(`클래식 크롬`, `X100`), Kodak(`골드 200`), **Hasselblad 500C/M (1:1 정사각 뷰파인더 가이드)**, **Contax T2 (샴페인 티타늄)**, **Polaroid SX-70 (즉석 화이트 여백 프레임)** — iOS `RetroPresets`의 매트릭스·채도·대비·분할 톤·블룸·할레이션·비네팅·그레인 수치를 그대로 포팅
 - 필름 룩/브랜드 변경 시 상단 DSLR Info LCD 색감·포인트 컬러·바디 배지·프리셋 휠·셔터 버튼이 실시간 전환 (`CameraBrandTheme` 10종)
+- **v2 DSLR 브랜드 스킨 (`BrandChrome.kt`)**: 상단 모델 배지·엠블럼(LEICA M6 · CANON AE-1 · NIKON FM2 · HASSELBLAD 500C/M · CONTAX T2 · FUJI X100 · POLAROID SX-70 등), LCD 내장 EV 눈금바(-2..0..+2), 브랜드별 바디 질감(매트 블랙 가죽·실버 크롬·건메탈/샴페인 티타늄·브라운 가죽), 시그니처 스트라이프(라이카 레드 라인·캐논 레드·니콘 옐로우·폴라로이드 레인보우 등), 브랜드 셔터 버튼, 기계식 PHYS/SIM 다이얼, 브랜드별 뷰파인더 프레임 가이드(라이카 측거창·캐논 AE-1 조리개 LED 스케일·니콘 스플릿·후지/코닥/CCD/콘탁스 코너·폴라로이드 1:1) 적용. 하단 데크에 모델 다이얼·Q 메뉴·GUIDE·4컷 포토부스·캠코더·필름롤·갤러리·전/후면 전환 버튼 구성.
 - 메모리에서 합성한 16-bit PCM(44.1kHz 모노) 사운드를 `AudioTrack`으로 재생: Leica `tchak` · Canon/Nikon/Fuji/Contax/Kodak `ka-chak` · Hasselblad `klunk` · Polaroid `chik-whir` · CCD `click` + 다이얼 클릭 틱(40ms 스로틀) + 햅틱, Q 메뉴 `사운드 ON/OFF`
 
 ### 3. 후편집 · 4컷 포토부스 · 필름 롤(Contact Sheet)

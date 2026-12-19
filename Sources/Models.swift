@@ -45,6 +45,21 @@ public enum BodyMode: String, CaseIterable, Identifiable, Codable {
         }
     }
 
+    /// 브랜드 모델 다이얼에 새기는 대표 카메라 모델명 (LEICA M6 · CANON AE-1 · NIKON FM2 …).
+    public var dialTitle: String {
+        switch self {
+        case .leica: return "LEICA M6"
+        case .ccd: return "CCD 2004"
+        case .canon: return "CANON AE-1"
+        case .nikon: return "NIKON FM2"
+        case .fuji: return "FUJI X100"
+        case .kodak: return "KODAK GOLD"
+        case .hasselblad: return "HB 500C/M"
+        case .contax: return "CONTAX T2"
+        case .polaroid: return "SX-70"
+        }
+    }
+
     public var tagline: String {
         switch self {
         case .leica: return "RANGEFINDER · BRIGHT FRAME LINES"
@@ -3382,6 +3397,56 @@ public struct DateStampLayout: Equatable {
     }
 }
 
+// MARK: - Brand Skin Tokens (v2 DSLR Brand Skin)
+
+/// 브랜드별 바디 질감(스킨) — 매트 블랙 가죽 · 실버 크롬 · 샴페인 티타늄 · 브라운 가죽 등.
+public enum BodySkin: String, CaseIterable, Codable {
+    case blackLeather, silverChrome, gunmetalTitanium, emeraldLeather, goldLeather, ccdSilver, chromeMedium, champagneTitanium, brownLeather
+
+    public var koreanName: String {
+        switch self {
+        case .blackLeather: return "매트 블랙 가죽"
+        case .silverChrome: return "실버 크롬"
+        case .gunmetalTitanium: return "건메탈 티타늄"
+        case .emeraldLeather: return "에메랄드 가죽"
+        case .goldLeather: return "골드 가죽"
+        case .ccdSilver: return "실버 CCD"
+        case .chromeMedium: return "크롬 미디엄포맷"
+        case .champagneTitanium: return "샴페인 티타늄"
+        case .brownLeather: return "브라운 가죽"
+        }
+    }
+
+    public var usesLeatherTexture: Bool {
+        switch self {
+        case .blackLeather, .emeraldLeather, .goldLeather, .brownLeather: return true
+        default: return false
+        }
+    }
+
+    public var usesBrushedMetal: Bool {
+        switch self {
+        case .silverChrome, .gunmetalTitanium, .champagneTitanium, .ccdSilver, .chromeMedium: return true
+        default: return false
+        }
+    }
+}
+
+/// 브랜드 시그니처 스트라이프 (라이카 레드 라인 · 캐논 레드 · 니콘 옐로우 · 폴라로이드 레인보우 …).
+public enum BrandStripe: String, CaseIterable, Codable {
+    case leicaRedLine, canonRed, nikonYellow, fujiEmerald, kodakGold, ccdBlue, hasselbladSilver, contaxGold, polaroidRainbow
+}
+
+/// 브랜드별 셔터 버튼 디자인.
+public enum ShutterStyle: String, CaseIterable, Codable {
+    case leicaRedDot, canonRedRing, nikonBlackDome, fujiEmerald, kodakGold, ccdBlue, hasselbladChrome, contaxGold, polaroidRed
+}
+
+/// 브랜드별 뷰파인더 프레임 가이드.
+public enum FinderGuide: String, CaseIterable, Codable {
+    case leicaRangefinder, canonAeScale, nikonSplitMeter, fujiX100Frame, kodakFrame, ccdFrame, hasselbladWaistLevel, contaxFrame, polaroidSquare
+}
+
 // MARK: - Camera Brand UI Themes (필름 룩에 따라 실시간으로 바뀌는 카메라 UI 테마)
 
 /// `FilmLook`에 매핑되는 브랜드 UI 테마.
@@ -3685,6 +3750,171 @@ public enum CameraBrandTheme: String, CaseIterable, Identifiable, Codable {
     public var usesWaistLevelSquareFinder: Bool { self == .hasselblad }
     /// 폴라로이드 즉석 화이트 하단 여백 프레임
     public var usesInstantWhiteFrame: Bool { self == .polaroid }
+
+    // MARK: Brand Skin Tokens (v2 DSLR brand skin)
+
+    /// 상단 LCD 옆 / 컨트롤 데크에 새기는 대표 카메라 모델 배지.
+    public var modelBadge: String {
+        switch self {
+        case .leica: return "LEICA M6"
+        case .canon: return "CANON AE-1"
+        case .nikon: return "NIKON FM2"
+        case .fuji: return "FUJIFILM X100"
+        case .fujiX100: return "FUJI X100"
+        case .kodak: return "KODAK GOLD 200"
+        case .retroCCD: return "CCD 2004"
+        case .hasselblad: return "HASSELBLAD 500C/M"
+        case .contax: return "CONTAX T2"
+        case .polaroid: return "POLAROID SX-70"
+        }
+    }
+
+    /// LCD/상판 모델 태그에 들어가는 짧은 각인 (M6 · AE-1 · FM2 …).
+    public var shortModel: String {
+        switch self {
+        case .leica: return "M6"
+        case .canon: return "AE-1"
+        case .nikon: return "FM2"
+        case .fuji: return "X100"
+        case .fujiX100: return "X100"
+        case .kodak: return "GOLD 200"
+        case .retroCCD: return "CCD 04"
+        case .hasselblad: return "500C/M"
+        case .contax: return "T2"
+        case .polaroid: return "SX-70"
+        }
+    }
+
+    /// 상판 모델명 아래 각인되는 서브 타이틀.
+    public var plateSubtitle: String {
+        switch self {
+        case .leica: return "RANGEFINDER"
+        case .canon: return "PROGRAM"
+        case .nikon: return "MECHANICAL FILM"
+        case .fuji: return "CLASSIC CHROME"
+        case .fujiX100: return "HYBRID VIEWFINDER"
+        case .kodak: return "COLOR NEGATIVE"
+        case .retroCCD: return "DIGITAL COMPACT"
+        case .hasselblad: return "MEDIUM FORMAT"
+        case .contax: return "TITANIUM"
+        case .polaroid: return "INSTANT FILM"
+        }
+    }
+
+    /// 바디 질감 스킨.
+    public var bodySkin: BodySkin {
+        switch self {
+        case .leica: return .blackLeather
+        case .canon: return .silverChrome
+        case .nikon: return .gunmetalTitanium
+        case .fuji: return .emeraldLeather
+        case .fujiX100: return .chromeMedium
+        case .kodak: return .goldLeather
+        case .retroCCD: return .ccdSilver
+        case .hasselblad: return .chromeMedium
+        case .contax: return .champagneTitanium
+        case .polaroid: return .brownLeather
+        }
+    }
+
+    /// 브랜드 시그니처 스트라이프.
+    public var stripeStyle: BrandStripe {
+        switch self {
+        case .leica: return .leicaRedLine
+        case .canon: return .canonRed
+        case .nikon: return .nikonYellow
+        case .fuji, .fujiX100: return .fujiEmerald
+        case .kodak: return .kodakGold
+        case .retroCCD: return .ccdBlue
+        case .hasselblad: return .hasselbladSilver
+        case .contax: return .contaxGold
+        case .polaroid: return .polaroidRainbow
+        }
+    }
+
+    /// 브랜드별 셔터 버튼 디자인.
+    public var shutterStyle: ShutterStyle {
+        switch self {
+        case .leica: return .leicaRedDot
+        case .canon: return .canonRedRing
+        case .nikon: return .nikonBlackDome
+        case .fuji, .fujiX100: return .fujiEmerald
+        case .kodak: return .kodakGold
+        case .retroCCD: return .ccdBlue
+        case .hasselblad: return .hasselbladChrome
+        case .contax: return .contaxGold
+        case .polaroid: return .polaroidRed
+        }
+    }
+
+    /// 브랜드별 뷰파인더 프레임 가이드.
+    public var finderGuide: FinderGuide {
+        switch self {
+        case .leica: return .leicaRangefinder
+        case .canon: return .canonAeScale
+        case .nikon: return .nikonSplitMeter
+        case .fuji, .fujiX100: return .fujiX100Frame
+        case .kodak: return .kodakFrame
+        case .retroCCD: return .ccdFrame
+        case .hasselblad: return .hasselbladWaistLevel
+        case .contax: return .contaxFrame
+        case .polaroid: return .polaroidSquare
+        }
+    }
+
+    /// 상판 메탈 그라데이션(위 → 아래).
+    public var plateTopHex: UInt32 {
+        switch self {
+        case .leica: return 0x35373B
+        case .canon: return 0xE9EAE6
+        case .nikon: return 0x4A4C4B
+        case .fuji: return 0x344039
+        case .fujiX100: return 0xD6D9D4
+        case .kodak: return 0x4C3D16
+        case .retroCCD: return 0xCFDAE7
+        case .hasselblad: return 0xDDE0DA
+        case .contax: return 0xE2D2A6
+        case .polaroid: return 0xEAE5D8
+        }
+    }
+
+    public var plateBottomHex: UInt32 {
+        switch self {
+        case .leica: return 0x141517
+        case .canon: return 0x8E9290
+        case .nikon: return 0x171817
+        case .fuji: return 0x0F1A16
+        case .fujiX100: return 0x7C827D
+        case .kodak: return 0x1B1506
+        case .retroCCD: return 0x66788C
+        case .hasselblad: return 0x7C827D
+        case .contax: return 0x8A7A4E
+        case .polaroid: return 0xA69A84
+        }
+    }
+
+    public var plateTextHex: UInt32 {
+        switch self {
+        case .leica: return 0xF4F1EA
+        case .canon: return 0x1B1C1E
+        case .nikon: return 0xF2F2EC
+        case .fuji: return 0xF2F7F4
+        case .fujiX100: return 0x1B1C1E
+        case .kodak: return 0xFFE9A8
+        case .retroCCD: return 0x10161F
+        case .hasselblad: return 0x161816
+        case .contax: return 0x221C0E
+        case .polaroid: return 0x2B2620
+        }
+    }
+
+    /// 상판이 밝은 메탈(실버 크롬·샴페인 티타늄·크림)인지 — 위에 얹는 글자를 어둡게 그릴 때 사용.
+    public var isLightPlate: Bool {
+        switch self {
+        case .canon, .fujiX100, .retroCCD, .hasselblad, .contax, .polaroid: return true
+        default: return false
+        }
+    }
 }
 
 // MARK: - Unified Film Look
